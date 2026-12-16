@@ -4,11 +4,21 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Cây thông Giáng Sinh 5D – Mèo hóa sao</title>
+<!-- Thông tin hiện khi gửi link qua Messenger, Zalo, Facebook... -->
+<meta name="description" content="Mèo leo cây thông, kêu meo meo theo Jingle Bells rồi hóa thành sao. Chạm vào cây để nhận lời chúc Giáng Sinh!">
+<meta property="og:type" content="website">
+<meta property="og:title" content="🎄 Merry Christmas – Cây thông Giáng Sinh 5D">
+<meta property="og:description" content="Mèo leo cây thông, kêu meo meo theo Jingle Bells rồi hóa thành sao. Chạm vào cây để nhận lời chúc Giáng Sinh!">
+<meta name="theme-color" content="#0b1642">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎄</text></svg>">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #05081a; color: #fff;
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
   canvas { display: block; }
+  /* Viền tối điện ảnh */
+  #vignette { position: fixed; inset: 0; z-index: 1; pointer-events: none;
+    background: radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 55%, rgba(2,3,15,.6) 100%); }
 
   /* Màn hình mở đầu */
   #intro { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center;
@@ -45,9 +55,11 @@
 </head>
 <body>
 
+<div id="vignette"></div>
 <div id="intro">
   <h1>Giáng Sinh 5D</h1>
   <p>Mèo leo cây · Meo meo Jingle Bells · Hóa thành sao</p>
+  <p id="forName"></p>
   <button id="startBtn" disabled>Đang tải...</button>
 </div>
 <button id="soundBtn" hidden title="Bật/tắt âm thanh">🔊</button>
@@ -74,6 +86,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 window.__ok = true;
 
@@ -82,8 +95,10 @@ window.__ok = true;
  * ========================================================================== */
 const CONFIG = {
   // --- Dòng chữ khi click vào cây ---
-  TEXT_LINES_WIDE: ['Merry Christmas', 'Yen beo'],          // màn hình ngang (máy tính)
-  TEXT_LINES_TALL: ['Merry', 'Christmas', 'Yen beo'],       // màn hình dọc (điện thoại)
+  // {name} được thay bằng tên lấy từ đường link (?name=...), link không có thì dùng TEXT_NAME
+  TEXT_NAME: 'Yen beo',
+  TEXT_LINES_WIDE: ['Merry Christmas', '{name}'],           // màn hình ngang (máy tính)
+  TEXT_LINES_TALL: ['Merry', 'Christmas', '{name}'],        // màn hình dọc (điện thoại)
   TEXT_FONT_STYLE: 'italic 700',
   TEXT_FONT_FAMILY: 'Georgia, "Times New Roman", serif',
   TEXT_COLORS: ['#ff2340', '#ffc43d', '#ffffff'],           // gradient đỏ → vàng → trắng
@@ -100,27 +115,43 @@ const CONFIG = {
   TREE_HEIGHT: 10,
   TREE_RADIUS: 4.2,
   TREE_TIERS: 6,
+  TREE_WHORL_STEP: 0.36,         // khoảng cách giữa các vòng cành (nhỏ = cây rậm hơn)
   TREE_ROTATE_SPEED: 0.12,       // rad/giây
-  FOLIAGE_COLORS: ['#17803f', '#239a4f', '#0f6a33', '#2fb062'],
-  FOLIAGE_INTENSITY: 0.55,       // độ sáng lá (hạt cộng sáng chồng lên nhau nên để thấp)
+  FOLIAGE_COLORS_INNER: ['#08321c', '#0a3d22', '#0d4a28'],   // lá phía trong (tối)
+  FOLIAGE_COLORS_OUTER: ['#2f9e57', '#3fb86a', '#258a4a', '#4cc777'], // đầu cành (sáng)
+  FOLIAGE_INTENSITY: 0.7,        // độ sáng lá (hạt cộng sáng chồng lên nhau nên để thấp)
+  SNOW_TIP_COLOR: '#e6f2ff',
+  SNOW_TIP_CHANCE: 0.35,         // tỉ lệ đầu cành phủ tuyết
   GOLD_COLOR: '#ffcf5a',
-  GOLD_RATIO: 0.05,              // tỉ lệ hạt vàng lấp lánh
-  LIGHT_RATIO: 0.06,             // tỉ lệ hạt dành cho dây đèn
-  LIGHT_TURNS: 7,                // số vòng dây đèn quấn quanh cây
-  LIGHT_COLORS: ['#fff2c4', '#ff4d4d', '#ffd34d', '#5db8ff', '#ff7ad9', '#7dff9a'],
-  LIGHT_INTENSITY: 0.9,
-  ORNAMENT_COUNT: 26,
-  ORNAMENT_COLORS: ['#e8203a', '#ffd23f', '#3a8bff', '#ff5fc8', '#b8b8ff', '#ff8a1f'],
+  GOLD_RATIO: 0.04,              // tỉ lệ hạt kim tuyến vàng lấp lánh
+  BULB_RATIO: 0.014,             // tỉ lệ hạt là bóng đèn
+  BULB_COLORS: ['#ffe6a8', '#ff3b3b', '#ffcf3d', '#4da6ff', '#ff6fd1', '#6dff9a', '#fff4dc'],
+  BULB_INTENSITY: 0.8,
+  SPRIG_SPACING: 0.09,           // khoảng cách các chùm lá kim dọc cành (nhỏ = cây dày hơn nhưng nặng hơn)
+  SPRIG_SNOW_CHANCE: 0.18,       // tỉ lệ chùm lá đầu cành có tuyết đọng
+  TREE_LIGHTS: 3,                // số đèn ấm chiếu từ trong cây ra, 0–3 (điện thoại tối đa 1)
+  GARLAND_TURNS: 4,              // dây hạt cườm vàng quấn quanh cây
+  GARLAND_COLOR: '#e9c46a',
+  ORNAMENT_COUNT: 34,
+  ORNAMENT_COLORS: ['#e8203a', '#ffd23f', '#3a8bff', '#ff5fc8', '#c9c9ff', '#ff8a1f', '#29c27a'],
+  GIFTS: [ // hộp quà dưới gốc cây
+    { color: '#c8102e', ribbon: '#ffd166', size: [0.75, 0.55, 0.7] },
+    { color: '#1f7a4d', ribbon: '#ff4d6d', size: [0.6, 0.7, 0.6] },
+    { color: '#2b4fd8', ribbon: '#e8e8f0', size: [0.9, 0.45, 0.65] },
+    { color: '#cfcac0', ribbon: '#d61f3c', size: [0.55, 0.5, 0.55] },
+    { color: '#7b2cbf', ribbon: '#ffd166', size: [0.65, 0.8, 0.65] },
+    { color: '#ff8a1f', ribbon: '#2e8b57', size: [0.5, 0.4, 0.8] },
+  ],
 
-  // --- Mèo ---
+  // --- Mèo --- (hat: 'santa' | 'elf' | 'antlers' | 'bow' | '')
   CAT_COUNT: 6,
-  CATS: [ // màu lông từng con (lặp lại nếu CAT_COUNT lớn hơn)
-    { name: 'Cam',     fur: '#f39a3d', belly: '#fff1dc', eye: '#7a4a12', stripes: '#c9641a' },
-    { name: 'Trắng',   fur: '#f4f4f6', belly: '#ffffff', eye: '#3a6fd8', whisker: '#9aa0b0' },
-    { name: 'Xám',     fur: '#8d939e', belly: '#d9dce2', eye: '#2f8f4e', stripes: '#5f646e' },
-    { name: 'Đen',     fur: '#26262d', belly: '#3a3a44', eye: '#d8e04a', glow: '#2a2a48' },
-    { name: 'Tam thể', fur: '#f7f2ea', belly: '#ffffff', eye: '#6a4a1a', patches: ['#e88a2e', '#2b2626'] },
-    { name: 'Xiêm',    fur: '#e6d3b8', belly: '#f6ecdc', eye: '#3aa0ff', tips: '#5a3f2c' },
+  CATS: [ // màu lông + phụ kiện từng con (lặp lại nếu CAT_COUNT lớn hơn)
+    { name: 'Cam',     fur: '#f39a3d', belly: '#fff1dc', eye: '#e0a020', stripes: '#c9641a', hat: 'santa', collar: '#1f8a4c' },
+    { name: 'Trắng',   fur: '#f4f4f6', belly: '#ffffff', eye: '#3a8bff', whisker: '#9aa0b0', hat: 'antlers' },
+    { name: 'Xám',     fur: '#8d939e', belly: '#e2e5ea', eye: '#3fbf6a', stripes: '#5f646e', hat: 'elf' },
+    { name: 'Đen',     fur: '#26262d', belly: '#3a3a44', eye: '#d8e04a', glow: '#2a2a48', hat: 'santa', collar: '#d4a017' },
+    { name: 'Tam thể', fur: '#f7f2ea', belly: '#ffffff', eye: '#c08a2a', patches: ['#e88a2e', '#2b2626'], hat: 'bow' },
+    { name: 'Xiêm',    fur: '#e6d3b8', belly: '#f6ecdc', eye: '#3aa0ff', tips: '#5a3f2c', hat: 'antlers' },
   ],
   CAT_SCALE: 1.6,
   CAT_SPAWN_INTERVAL: 2.4,       // giây giữa 2 con mèo xuất hiện
@@ -128,10 +159,13 @@ const CONFIG = {
   CAT_SPIRAL_TURNS: 2.2,         // số vòng xoắn khi leo
   CYCLE_PAUSE: 4,                // giây chờ trước khi lặp lại chu trình
 
-  // --- Âm thanh: giai điệu Jingle Bells (nốt, số phách) ---
+  // --- Âm thanh: giai điệu Jingle Bells (nốt, số phách) + nhạc đệm ---
   MASTER_VOLUME: 0.8,
+  MUSIC_VOLUME: 0.55,            // âm lượng nhạc đệm (so với tiếng meo)
+  SLEIGH_BELLS: true,            // tiếng chuông xe trượt tuyết gõ nhịp
   TEMPO_BPM: 150,
-  REST_BEATS: 2,                 // nghỉ giữa 2 lần lặp giai điệu
+  REST_BEATS: 4,                 // nghỉ 1 ô nhịp giữa 2 lần lặp giai điệu
+  CHORDS: ['C', 'C', 'C', 'C', 'F', 'C', 'D7', 'G', 'G7'], // hợp âm từng ô nhịp (4 phách), kể cả ô nghỉ cuối
   MELODY: [
     ['E5', 1], ['E5', 1], ['E5', 2],
     ['E5', 1], ['E5', 1], ['E5', 2],
@@ -151,6 +185,8 @@ const CONFIG = {
     { count: 700,  radius: 26, height: 22, size: 0.07, speed: 0.9, opacity: 0.8 },
     { count: 220,  radius: 16, height: 18, size: 0.09, speed: 1.5, opacity: 0.95 },
   ],
+  BOKEH_COUNT: 60,               // đốm sáng mờ bay lơ lửng
+  GROUND_GLITTER: 1400,          // tuyết lấp lánh trên mặt đất
   BLOOM_STRENGTH: 0.8,
   BLOOM_RADIUS: 0.45,
   BLOOM_THRESHOLD: 0.6,
@@ -162,6 +198,7 @@ const CONFIG = {
  * ========================================================================== */
 const isMobile = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
 const N = isMobile ? CONFIG.PARTICLES_MOBILE : CONFIG.PARTICLES_DESKTOP;
+const LOD = isMobile ? 0.55 : 1;           // giảm số hạt phụ trên điện thoại
 const H = CONFIG.TREE_HEIGHT;
 const R = CONFIG.TREE_RADIUS;
 const TAU = Math.PI * 2;
@@ -170,12 +207,15 @@ const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 const clamp01 = x => Math.min(1, Math.max(0, x));
 const easeInOutCubic = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 const easeOutBack = t => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
+const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
 const easeInCubic = t => t * t * t;
 const tmpV = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+// Tên người nhận: ?name=... trên đường link, không có thì dùng CONFIG.TEXT_NAME
+const TEXT_NAME = (new URLSearchParams(location.search).get('name') || '').trim().slice(0, 40) || CONFIG.TEXT_NAME;
 
 /* ==========================================================================
- * 1. RENDERER, CAMERA, ĐIỀU KHIỂN, BLOOM
+ * 1. RENDERER, CAMERA, ĐIỀU KHIỂN, BLOOM, ÁNH SÁNG
  * ========================================================================== */
 const renderer = new THREE.WebGLRenderer({ antialias: !isMobile, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.5 : 2));
@@ -213,20 +253,24 @@ function updateScaleUniform() {
 }
 updateScaleUniform();
 
-// Ánh sáng (cho mèo, quả châu, ngôi sao)
-scene.add(new THREE.AmbientLight(0xb8c4ff, 0.5));
-scene.add(new THREE.HemisphereLight(0x8fa8ff, 0x3a2a5a, 0.6));
-const moon = new THREE.DirectionalLight(0xdfe6ff, 1.0);
+// Môi trường phản chiếu: làm quả châu, ngôi sao, chuông bóng loáng và lông mèo mềm mượt
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+pmrem.dispose();
+
+scene.add(new THREE.AmbientLight(0xb8c4ff, 0.25));
+scene.add(new THREE.HemisphereLight(0x8fa8ff, 0x3a2a5a, 0.35));
+const moon = new THREE.DirectionalLight(0xdfe6ff, 0.9);
 moon.position.set(6, 12, 10);
 scene.add(moon);
-const camFill = new THREE.DirectionalLight(0xffe2c0, 0.5); // đèn ấm gắn theo camera
+const camFill = new THREE.DirectionalLight(0xffe2c0, 0.45); // đèn ấm gắn theo camera
 camFill.position.set(0, 0, 1);
 camera.add(camFill);
 const topLight = new THREE.PointLight(0xffd27a, 0, 12, 1.5); // sáng lên khi có sao lớn
 topLight.position.set(0, H + 0.6, 0);
 scene.add(topLight);
 
-// Mọi vật trang trí (mèo, sao, quả châu) nằm trong treeGroup, xoay cùng cây
+// Mọi vật trang trí (mèo, sao, quả châu, quà, dây hạt cườm) nằm trong treeGroup, xoay cùng cây
 const treeGroup = new THREE.Group();
 scene.add(treeGroup);
 
@@ -242,8 +286,13 @@ function applyDecorAlpha() {
 }
 
 /* ==========================================================================
- * 2. NỀN ĐÊM, SƯƠNG MỜ, MẶT ĐẤT, BẦU TRỜI SAO
+ * 2. NỀN ĐÊM, SƯƠNG MỜ, MẶT ĐẤT, BẦU TRỜI SAO, BOKEH
  * ========================================================================== */
+function makeCanvasTexture(size, draw) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  draw(c.getContext('2d'), size);
+  return new THREE.CanvasTexture(c);
+}
 function makeGradientTexture(stops) {
   const c = document.createElement('canvas'); c.width = 4; c.height = 512;
   const g = c.getContext('2d'); const lg = g.createLinearGradient(0, 0, 0, 512);
@@ -251,27 +300,40 @@ function makeGradientTexture(stops) {
   g.fillStyle = lg; g.fillRect(0, 0, 4, 512);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
-function makeGlowTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 128;
-  const g = c.getContext('2d'); const rg = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+const glowTex = makeCanvasTexture(128, (g, s) => {           // quầng sáng tròn
+  const rg = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
   rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(0.25, 'rgba(255,255,255,0.55)');
   rg.addColorStop(0.6, 'rgba(255,255,255,0.12)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
-  return new THREE.CanvasTexture(c);
-}
-const glowTex = makeGlowTexture();
+  g.fillStyle = rg; g.fillRect(0, 0, s, s);
+});
+const raysTex = makeCanvasTexture(256, (g, s) => {           // tia sáng của ngôi sao lớn
+  g.translate(s / 2, s / 2);
+  for (let i = 0; i < 16; i++) {
+    g.rotate(TAU / 16);
+    const len = i % 2 ? s * 0.3 : s * 0.49;
+    const lg = g.createLinearGradient(0, 0, 0, -len);
+    lg.addColorStop(0, 'rgba(255,255,255,0.9)'); lg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = lg; g.beginPath(); g.moveTo(-5, 0); g.lineTo(0, -len); g.lineTo(5, 0); g.fill();
+  }
+});
+const ringTex = makeCanvasTexture(128, (g, s) => {           // vòng sáng lan ra khi mèo hóa sao
+  const rg = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+  rg.addColorStop(0, 'rgba(255,255,255,0)'); rg.addColorStop(0.62, 'rgba(255,255,255,0)');
+  rg.addColorStop(0.8, 'rgba(255,255,255,1)'); rg.addColorStop(0.9, 'rgba(255,255,255,0.3)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = rg; g.fillRect(0, 0, s, s);
+});
 scene.background = makeGradientTexture(CONFIG.SKY_COLORS);
 scene.fog = new THREE.FogExp2(CONFIG.FOG_COLOR, CONFIG.FOG_DENSITY);
 
 // Mặt đất phủ tuyết
 const ground = new THREE.Mesh(new THREE.CircleGeometry(80, 64),
-  new THREE.MeshStandardMaterial({ color: 0x252c52, roughness: 1, metalness: 0 }));
+  new THREE.MeshStandardMaterial({ color: 0x252c52, roughness: 1, metalness: 0, envMapIntensity: 0.15 }));
 ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
 
 // Quầng sáng ấm dưới gốc cây + vài lớp sương mờ sát đất
 const baseGlow = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshBasicMaterial({
-  map: glowTex, color: 0xffb070, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
+  map: glowTex, color: 0xffb070, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false }));
 baseGlow.rotation.x = -Math.PI / 2; baseGlow.position.y = 0.02;
 scene.add(baseGlow);
 const mists = [0.2, 0.8, 1.6].map((y, i) => {
@@ -281,14 +343,15 @@ const mists = [0.2, 0.8, 1.6].map((y, i) => {
   m.rotation.x = -Math.PI / 2; m.position.y = y; scene.add(m); return m;
 });
 
-// Shader hạt phát sáng dùng chung (bầu trời sao + chùm hạt bùng nổ)
+// Shader hạt phát sáng dùng chung (bầu trời sao, tuyết lấp lánh mặt đất, chùm hạt bùng nổ)
 const GLOW_VERT = /* glsl */`
-  uniform float uTime; uniform float uScale; uniform float uTwinkle;
+  uniform float uTime; uniform float uScale; uniform float uTwinkle; uniform float uSharp;
   attribute vec3 aColor; attribute float aSize; attribute float aAlpha; attribute float aPhase;
   varying vec3 vColor; varying float vAlpha;
   void main(){
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    float tw = mix(1.0, 0.45 + 0.55 * sin(uTime * 2.3 + aPhase), uTwinkle);
+    float s = 0.5 + 0.5 * sin(uTime * 2.3 + aPhase);
+    float tw = mix(1.0, pow(s, uSharp), uTwinkle);
     vColor = aColor; vAlpha = aAlpha * tw;
     gl_PointSize = min(aSize * uScale / -mv.z, 64.0);
     gl_Position = projectionMatrix * mv;
@@ -301,33 +364,81 @@ const GLOW_FRAG = /* glsl */`
     float a = exp(-d * 3.5); float core = exp(-d * 20.0);
     gl_FragColor = vec4(vColor * (0.55 * a + core), a * vAlpha);
   }`;
-function makeGlowMaterial(twinkle) {
+function makeGlowMaterial(twinkle, sharp = 1) {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: U.uTime, uScale: U.uScale, uTwinkle: { value: twinkle } },
+    uniforms: { uTime: U.uTime, uScale: U.uScale, uTwinkle: { value: twinkle }, uSharp: { value: sharp } },
     vertexShader: GLOW_VERT, fragmentShader: GLOW_FRAG,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
 }
-
-// Bầu trời sao xa
-(function buildSky() {
-  const n = isMobile ? 400 : 800;
-  const pos = new Float32Array(n * 3), colr = new Float32Array(n * 3), size = new Float32Array(n),
+// Tạo một lớp hạt tĩnh: fill(i) trả về [x, y, z, màu, size, alpha]
+function makeStaticPoints(n, material, fill) {
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), size = new Float32Array(n),
         alpha = new Float32Array(n), phase = new Float32Array(n);
-  const palette = ['#ffffff', '#cfe0ff', '#fff0c8'].map(h => new THREE.Color(h));
   for (let i = 0; i < n; i++) {
-    const th = rand(0, TAU), y = rand(0.08, 1), s = Math.sqrt(1 - y * y), r = 150;
-    pos.set([Math.cos(th) * s * r, y * r, Math.sin(th) * s * r], i * 3);
-    const c = pick(palette); colr.set([c.r, c.g, c.b], i * 3);
-    size[i] = rand(0.35, 0.9); alpha[i] = rand(0.4, 1); phase[i] = rand(0, 100);
+    const [x, y, z, c, s, a] = fill(i);
+    pos.set([x, y, z], i * 3); col.set([c.r, c.g, c.b], i * 3); size[i] = s; alpha[i] = a; phase[i] = rand(0, 100);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('aColor', new THREE.BufferAttribute(colr, 3));
+  g.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
   g.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
   g.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
   g.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
-  const p = new THREE.Points(g, makeGlowMaterial(1)); p.frustumCulled = false; scene.add(p);
-})();
+  const p = new THREE.Points(g, material); p.frustumCulled = false; return p;
+}
+
+// Bầu trời sao xa
+{
+  const palette = ['#ffffff', '#cfe0ff', '#fff0c8'].map(h => new THREE.Color(h));
+  scene.add(makeStaticPoints(Math.floor(800 * LOD), makeGlowMaterial(0.55), () => {
+    const th = rand(0, TAU), y = rand(0.08, 1), s = Math.sqrt(1 - y * y), r = 150;
+    return [Math.cos(th) * s * r, y * r, Math.sin(th) * s * r, pick(palette), rand(0.35, 0.9), rand(0.4, 1)];
+  }));
+}
+// Tuyết lấp lánh trên mặt đất
+{
+  const palette = ['#ffffff', '#cfe3ff', '#ffe9b8'].map(h => new THREE.Color(h));
+  scene.add(makeStaticPoints(Math.floor(CONFIG.GROUND_GLITTER * LOD), makeGlowMaterial(1, 10), () => {
+    const a = rand(0, TAU), r = 2.5 + Math.sqrt(Math.random()) * 28;
+    return [Math.cos(a) * r, 0.03, Math.sin(a) * r, pick(palette), rand(0.05, 0.1), rand(0.6, 1)];
+  }));
+}
+// Bokeh: đốm sáng to, mờ, trôi chậm (tạo chiều sâu như ảnh chụp xóa phông)
+{
+  const n = Math.floor(CONFIG.BOKEH_COUNT * LOD);
+  const palette = ['#ffcf7a', '#ff8fc8', '#8fb8ff', '#fff0d0'].map(h => new THREE.Color(h));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uTime: U.uTime, uScale: U.uScale },
+    vertexShader: /* glsl */`
+      uniform float uTime; uniform float uScale;
+      attribute vec3 aColor; attribute float aSize; attribute float aAlpha; attribute float aPhase;
+      varying vec3 vColor; varying float vAlpha;
+      void main(){
+        vec3 p = position;
+        p.x += sin(uTime * 0.15 + aPhase) * 1.2;
+        p.y += sin(uTime * 0.2 + aPhase * 1.3) * 0.8;
+        p.z += cos(uTime * 0.12 + aPhase) * 1.2;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vColor = aColor;
+        vAlpha = aAlpha * (0.6 + 0.4 * sin(uTime * 0.7 + aPhase * 2.0)) * smoothstep(5.0, 10.0, -mv.z);
+        gl_PointSize = min(aSize * uScale / -mv.z, 110.0);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */`
+      varying vec3 vColor; varying float vAlpha;
+      void main(){
+        float d = length(gl_PointCoord - 0.5) * 2.0;
+        if (d > 1.0) discard;
+        float disc = smoothstep(1.0, 0.85, d);
+        float rim = smoothstep(0.65, 0.95, d) * disc;
+        gl_FragColor = vec4(vColor * (disc * 0.6 + rim * 0.5), (disc * 0.6 + rim * 0.4) * vAlpha);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  scene.add(makeStaticPoints(n, mat, () => {
+    const a = rand(0, TAU), r = rand(7, 26);
+    return [Math.cos(a) * r, rand(1, 13), Math.sin(a) * r, pick(palette), rand(0.5, 1.4), rand(0.08, 0.2)];
+  }));
+}
 
 /* ==========================================================================
  * 3. TUYẾT RƠI NHIỀU LỚP (chuyển động hoàn toàn trên GPU)
@@ -356,7 +467,7 @@ const SNOW_FRAG = /* glsl */`
     float a = smoothstep(1.0, 0.15, d);
     gl_FragColor = vec4(vec3(0.85, 0.9, 1.0) * a, a * vA);
   }`;
-const snowLayers = CONFIG.SNOW_LAYERS.map(L => {
+CONFIG.SNOW_LAYERS.forEach(L => {
   const n = Math.floor(L.count * (isMobile ? 0.5 : 1));
   const pos = new Float32Array(n * 3), rnd = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -371,13 +482,14 @@ const snowLayers = CONFIG.SNOW_LAYERS.map(L => {
       uSize: { value: L.size }, uOpacity: { value: L.opacity } },
     vertexShader: SNOW_VERT, fragmentShader: SNOW_FRAG,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-  const p = new THREE.Points(g, m); p.frustumCulled = false; scene.add(p); return p;
+  const p = new THREE.Points(g, m); p.frustumCulled = false; scene.add(p);
 });
 
 /* ==========================================================================
- * 4. CÂY THÔNG BẰNG HẠT (+ dây đèn) — shader morph cây ⇄ chữ
+ * 4. HẠT CỦA CÂY — ở dạng cây chỉ thấy bóng đèn (lá là cây thật ở mục 4b);
+ *    khi click, toàn bộ hạt (lá, kim tuyến, tuyết, đèn) bay thành chữ. Morph chạy trên GPU
  * ========================================================================== */
-// Các tầng hình nón chồng lên nhau
+// Các tầng hình nón chồng lên nhau (dáng ngoài của cây)
 const tiers = [];
 for (let k = 0; k < CONFIG.TREE_TIERS; k++) {
   const T = CONFIG.TREE_TIERS;
@@ -390,7 +502,7 @@ function radiusAt(y) {
   for (const t of tiers) if (y >= t.b && y <= t.top) m = Math.max(m, t.r * (1 - (y - t.b) / (t.top - t.b)));
   return m;
 }
-// Đường bao trơn của cây (để mèo leo và dây đèn quấn không bị giật ở mép tầng)
+// Đường bao trơn của cây (để mèo leo và dây hạt cườm quấn không bị giật ở mép tầng)
 const ENV_N = 200, env = new Float32Array(ENV_N + 1);
 for (let i = 0; i <= ENV_N; i++) env[i] = radiusAt(Math.max(i / ENV_N * H, 0.45));
 for (let pass = 0; pass < 3; pass++) {
@@ -406,8 +518,34 @@ function envR(y) {
   return env[i] + (env[i + 1] - env[i]) * (f - i);
 }
 
+// Cành thông: mỗi vòng cành (whorl) tỏa ra quanh thân, đầu cành hơi vểnh rồi rủ xuống
+const branches = [];
+for (let y = 0.95; y < H - 0.25; y += CONFIG.TREE_WHORL_STEP) {
+  const yy = y + rand(-0.08, 0.08), L = Math.max(0.25, radiusAt(yy) * 1.02);
+  const n = Math.max(4, Math.round(5 + L * 4.2)), a0 = rand(0, TAU);
+  for (let k = 0; k < n; k++) branches.push({ y: yy, a: a0 + k / n * TAU + rand(-0.15, 0.15), L: L * rand(0.85, 1.05) });
+}
+const branchCum = new Float32Array(branches.length);
+branches.reduce((acc, b, i) => (branchCum[i] = acc + b.L), 0);
+function pickBranch() { // chọn cành ngẫu nhiên, cành dài được chọn nhiều hơn
+  const x = Math.random() * branchCum[branchCum.length - 1];
+  let lo = 0, hi = branches.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (branchCum[m] < x) lo = m + 1; else hi = m; }
+  return branches[lo];
+}
+// Điểm trên cành ở vị trí t (0 = sát thân, 1 = đầu cành); trả về độ lệch lên trên của lá kim
+function branchPoint(b, t, out, spread = 1) {
+  const r = t * b.L, droop = b.L * (0.18 * t - 0.38 * t * t);
+  const ca = Math.cos(b.a), sa = Math.sin(b.a);
+  const w = (0.06 + 0.22 * Math.sin(Math.PI * Math.min(1, t * 1.15))) * spread; // lá kim xòe rộng ở giữa cành
+  const side = rand(-1, 1) * w, up = rand(-0.5, 1) * w * 0.6;
+  out.set(ca * r - sa * side, b.y + droop + up, sa * r + ca * side);
+  return up;
+}
+
 const TREE_VERT = /* glsl */`
   uniform float uTime; uniform float uScale; uniform float uProgress; uniform float uRot; uniform float uTextSize;
+  uniform float uFoliageVis;
   attribute vec3 aText; attribute vec3 aColor; attribute vec3 aColorText; attribute vec3 aScatter;
   attribute float aSize; attribute float aDelay; attribute float aPhase; attribute float aType;
   varying vec3 vColor;
@@ -423,15 +561,18 @@ const TREE_VERT = /* glsl */`
     vec3 pos = mix(tp, txt, e) + aScatter * sin(e * 3.14159265); // tan ra ở giữa quá trình
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
 
-    // Nhấp nháy: lá (0), đèn chạy (1), kim tuyến vàng (2)
+    // Nhấp nháy: lá (0), bóng đèn (1), kim tuyến vàng (2), tuyết đọng đầu cành (3)
     float tw;
     if (aType < 0.5)      tw = 0.8 + 0.2 * sin(uTime * 2.0 + aPhase);
-    else if (aType < 1.5) tw = 0.25 + 1.2 * pow(0.5 + 0.5 * sin(uTime * 2.5 - aPhase), 4.0);
-    else                  tw = 0.5 + 1.5 * pow(0.5 + 0.5 * sin(uTime * 3.0 + aPhase), 12.0);
+    else if (aType < 1.5) tw = 0.6 + 0.8 * pow(0.5 + 0.5 * sin(uTime * 1.6 + aPhase), 3.0);
+    else if (aType < 2.5) tw = 0.4 + 1.6 * pow(0.5 + 0.5 * sin(uTime * 3.0 + aPhase), 12.0);
+    else                  tw = 0.9 + 0.8 * pow(0.5 + 0.5 * sin(uTime * 1.1 + aPhase), 24.0);
     float twText = 0.75 + 0.25 * sin(uTime * 3.0 + aPhase * 1.7) + 0.8 * pow(0.5 + 0.5 * sin(uTime * 1.3 + aPhase * 3.1), 30.0);
-    vColor = mix(aColor, aColorText, e) * mix(tw, twText, e);
+    // Ở dạng cây chỉ hiện bóng đèn (cây thật đã có lá); lá, kim tuyến, tuyết hiện ra khi cây bắt đầu tan
+    float vis = (aType > 0.5 && aType < 1.5) ? 1.0 : uFoliageVis;
+    vColor = mix(aColor, aColorText, e) * mix(tw, twText, e) * vis;
 
-    gl_PointSize = min(mix(aSize, uTextSize, e) * uScale / -mv.z, 64.0);
+    gl_PointSize = vis < 0.001 ? 0.0 : min(mix(aSize, uTextSize, e) * uScale / -mv.z, 64.0);
     gl_Position = projectionMatrix * mv;
   }`;
 const TREE_FRAG = /* glsl */`
@@ -450,59 +591,235 @@ const A = {
   aDelay: new Float32Array(N), aPhase: new Float32Array(N), aType: new Float32Array(N),
 };
 (function buildTree() {
-  const nLights = Math.floor(N * CONFIG.LIGHT_RATIO), nGold = Math.floor(N * CONFIG.GOLD_RATIO),
-        nTrunk = Math.floor(N * 0.02), nFol = N - nLights - nGold - nTrunk;
-  const foliage = CONFIG.FOLIAGE_COLORS.map(h => new THREE.Color(h));
-  const gold = new THREE.Color(CONFIG.GOLD_COLOR);
-  const lights = CONFIG.LIGHT_COLORS.map(h => new THREE.Color(h));
+  const nBulbs = Math.floor(N * CONFIG.BULB_RATIO), nGold = Math.floor(N * CONFIG.GOLD_RATIO),
+        nTrunk = Math.floor(N * 0.02), nLeader = Math.floor(N * 0.01), nInner = Math.floor(N * 0.15),
+        nNeedles = N - nBulbs - nGold - nTrunk - nLeader - nInner;
+  const inner = CONFIG.FOLIAGE_COLORS_INNER.map(h => new THREE.Color(h));
+  const outer = CONFIG.FOLIAGE_COLORS_OUTER.map(h => new THREE.Color(h));
+  const snow = new THREE.Color(CONFIG.SNOW_TIP_COLOR), gold = new THREE.Color(CONFIG.GOLD_COLOR);
+  const bulbs = CONFIG.BULB_COLORS.map(h => new THREE.Color(h));
   const trunk = new THREE.Color('#5a3418');
-  const weights = tiers.map(t => t.r * Math.hypot(t.r, t.top - t.b));
-  const wSum = weights.reduce((a, b) => a + b, 0);
-  const pickTier = () => { let x = Math.random() * wSum; for (let k = 0; k < tiers.length; k++) { x -= weights[k]; if (x <= 0) return tiers[k]; } return tiers[tiers.length - 1]; };
-  const p = new THREE.Vector3();
-  function sampleFoliage(surface) {
-    const t = pickTier(), h = 1 - Math.sqrt(Math.random()), rMax = t.r * (1 - h);
-    const rr = rMax * (surface ? 0.82 + 0.18 * Math.random() : Math.pow(Math.random(), 0.35));
-    const a = rand(0, TAU), droop = (rr / t.r) * 0.55; // mép cành rủ xuống
-    p.set(Math.cos(a) * rr, t.b + h * (t.top - t.b) - droop, Math.sin(a) * rr);
-  }
+  const fk = CONFIG.FOLIAGE_INTENSITY, c = new THREE.Color(), p = new THREE.Vector3();
   let i = 0;
-  function put(c, k, size, type, phase) {
+  function put(col, k, size, type, phase) {
     A.position.set([p.x, p.y, p.z], i * 3);
-    A.aColor.set([c.r * k, c.g * k, c.b * k], i * 3);
+    A.aColor.set([col.r * k, col.g * k, col.b * k], i * 3);
     A.aSize[i] = size; A.aType[i] = type; A.aPhase[i] = phase;
     A.aDelay[i] = clamp01(0.55 * Math.random() + 0.45 * (1 - p.y / H)); // ngọn tan trước
     const s = new THREE.Vector3(p.x + rand(-1, 1), rand(-1, 1.5), p.z + rand(-1, 1)).normalize().multiplyScalar(rand(1.2, 3.8));
     A.aScatter.set([s.x, s.y, s.z], i * 3);
     i++;
   }
-  const fk = CONFIG.FOLIAGE_INTENSITY;
-  for (let j = 0; j < nFol; j++) { sampleFoliage(false); put(pick(foliage), fk * rand(0.6, 1.2), rand(0.06, 0.1), 0, rand(0, 100)); }
-  for (let j = 0; j < nGold; j++) { sampleFoliage(true); put(gold, 0.6, rand(0.07, 0.12), 2, rand(0, 100)); }
-  for (let j = 0; j < nLights; j++) { // 2 dây đèn xoắn ốc
-    const s = j / nLights, strand = j % 2, y = 0.5 + s * (H - 1.0);
-    const r = envR(y) - 0.05, a = s * CONFIG.LIGHT_TURNS * TAU + strand * Math.PI;
-    p.set(Math.cos(a) * r + rand(-0.03, 0.03), y + rand(-0.03, 0.03), Math.sin(a) * r + rand(-0.03, 0.03));
-    put(lights[Math.floor(j / 12) % lights.length], CONFIG.LIGHT_INTENSITY, rand(0.16, 0.24), 1, s * 80);
+  // Lá kim dọc theo cành: tối ở trong, sáng dần ra đầu cành, đầu cành có tuyết đọng
+  for (let j = 0; j < nNeedles; j++) {
+    const b = pickBranch(), t = Math.pow(Math.random(), 0.75), up = branchPoint(b, t, p);
+    if (t > 0.72 && up > 0.02 && Math.random() < CONFIG.SNOW_TIP_CHANCE) { put(snow, 0.5, rand(0.06, 0.1), 3, rand(0, 100)); continue; }
+    c.lerpColors(pick(inner), pick(outer), Math.min(1, t * 1.1));
+    put(c, fk * rand(0.7, 1.15), rand(0.05, 0.09), 0, rand(0, 100));
   }
+  // Lá lấp phía trong cho cây dày dặn
+  for (let j = 0; j < nInner; j++) {
+    const tr = tiers[Math.floor(Math.random() * tiers.length)], h = 1 - Math.sqrt(Math.random());
+    const rr = tr.r * (1 - h) * 0.8 * Math.pow(Math.random(), 0.5), a = rand(0, TAU);
+    p.set(Math.cos(a) * rr, tr.b + h * (tr.top - tr.b), Math.sin(a) * rr);
+    put(pick(inner), fk * rand(0.8, 1.2), rand(0.06, 0.1), 0, rand(0, 100));
+  }
+  // Ngọn cây
+  for (let j = 0; j < nLeader; j++) {
+    const k = Math.random(), r = 0.14 * (1 - k) * Math.random(), a = rand(0, TAU);
+    p.set(Math.cos(a) * r, H - 1.2 + k * 1.2, Math.sin(a) * r);
+    put(pick(outer), fk * 1.1, rand(0.05, 0.08), 0, rand(0, 100));
+  }
+  // Kim tuyến vàng rắc trên cành
+  for (let j = 0; j < nGold; j++) { branchPoint(pickBranch(), rand(0.4, 1), p); put(gold, 0.6, rand(0.06, 0.1), 2, rand(0, 100)); }
+  // Bóng đèn rải ở đầu cành
+  for (let j = 0; j < nBulbs; j++) {
+    branchPoint(pickBranch(), rand(0.9, 1.15), p, 0.4); p.y += 0.08; // nằm trên mặt tán lá
+    put(pick(bulbs), CONFIG.BULB_INTENSITY, rand(0.15, 0.22), 1, rand(0, TAU));
+  }
+  // Thân cây
   for (let j = 0; j < nTrunk; j++) {
     const a = rand(0, TAU), r = 0.35 * Math.sqrt(Math.random());
-    p.set(Math.cos(a) * r, rand(0, 0.75), Math.sin(a) * r);
+    p.set(Math.cos(a) * r, rand(0, 1.2), Math.sin(a) * r);
     put(trunk, 0.5, 0.08, 0, rand(0, 100));
   }
-  for (const [name, arr] of Object.entries(A)) {
-    const size = arr.length / N;
-    treeGeo.setAttribute(name, new THREE.BufferAttribute(arr, size));
-  }
+  for (const [name, arr] of Object.entries(A)) treeGeo.setAttribute(name, new THREE.BufferAttribute(arr, arr.length / N));
 })();
 const treeMat = new THREE.ShaderMaterial({
   uniforms: { uTime: U.uTime, uScale: U.uScale, uProgress: { value: 0 }, uRot: { value: 0 },
-    uTextSize: { value: CONFIG.TEXT_PARTICLE_SIZE } },
+    uTextSize: { value: CONFIG.TEXT_PARTICLE_SIZE }, uFoliageVis: { value: 0 } },
   vertexShader: TREE_VERT, fragmentShader: TREE_FRAG,
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
 const treePoints = new THREE.Points(treeGeo, treeMat);
 treePoints.frustumCulled = false;
 scene.add(treePoints);
+
+/* ==========================================================================
+ * 4b. CÂY THẬT: chùm lá kim (ảnh vẽ bằng canvas) xếp dọc từng cành, thân + cành gỗ,
+ *     tuyết đọng đầu cành, đèn ấm bên trong. Khi click, cây "tan" thành hạt rồi bay thành chữ.
+ * ========================================================================== */
+// Hiệu ứng tan: bỏ dần từng điểm ảnh ngẫu nhiên theo uDissolve (0 = nguyên vẹn, 1 = biến mất)
+const dissolve = { value: 0 };
+function addDissolve(mat) {
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uDissolve = dissolve;
+    sh.fragmentShader = 'uniform float uDissolve;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>',
+      '#include <clipping_planes_fragment>\n  if (fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) < uDissolve) discard;');
+  };
+  return mat;
+}
+const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+// Chùm lá kim: cành con ở giữa, lá kim mọc chếch về phía trước hai bên, 3 lớp từ tối (trong) đến sáng (ngoài)
+function makeSprigTexture(snowy) {
+  const W = 512, HC = 256, cv = document.createElement('canvas'); cv.width = W; cv.height = HC;
+  const g = cv.getContext('2d'); g.lineCap = 'round';
+  const sx = u => 10 + u * (W - 30), sy = u => HC / 2 - Math.sin(u * Math.PI) * 6; // cành hơi cong
+  const layers = [
+    { cols: ['#0c2c1a', '#113522', '#0e301c'], a: 1.0, w: 5, k: 1.0, step: 0.011 },
+    { cols: ['#1a4a2b', '#205634', '#1c4f2e'], a: 0.85, w: 4, k: 0.9, step: 0.012 },
+    { cols: ['#2e6c3e', '#3a7b46', '#457f4a'], a: 0.7, w: 3.2, k: 0.78, step: 0.015 },
+  ];
+  layers.forEach((L, li) => {
+    for (let u = 0.02; u < 0.98; u += L.step * rand(0.7, 1.3)) {
+      const x0 = sx(u), y0 = sy(u);
+      for (const side of [-1, 1]) {
+        const len = 104 * (1 - 0.6 * u) * Math.min(1, 0.35 + u * 5) * L.k * rand(0.8, 1.1);
+        const a = L.a * rand(0.8, 1.15), ca = Math.cos(a), sa = Math.sin(a) * side;
+        g.strokeStyle = pick(L.cols); g.lineWidth = L.w * rand(0.8, 1.2);
+        g.beginPath(); g.moveTo(x0, y0);
+        g.quadraticCurveTo(x0 + ca * len * 0.5, y0 + sa * len * 0.62, x0 + ca * len, y0 + sa * len); g.stroke();
+        if (li === 2 && Math.random() < 0.25) { // đầu lá kim bắt sáng
+          g.fillStyle = '#7fb873'; g.beginPath(); g.arc(x0 + ca * len, y0 + sa * len, 1.8, 0, TAU); g.fill();
+        }
+      }
+    }
+    if (li === 0) { // cành gỗ nằm giữa lớp lá trong và lớp lá ngoài
+      g.strokeStyle = '#4a3121'; g.lineWidth = 5; g.beginPath(); g.moveTo(sx(0) - 6, sy(0));
+      for (let u = 0.05; u <= 1.001; u += 0.05) g.lineTo(sx(u), sy(u));
+      g.stroke();
+    }
+  });
+  if (snowy) { // tuyết đọng thành mảng dọc cành
+    for (let i = 0; i < 70; i++) {
+      const u = rand(0.12, 0.95), x = sx(u) + rand(-10, 10), y = sy(u) + rand(-1, 1) * 46 * (1 - 0.5 * u), r = rand(7, 18) * (1.1 - 0.5 * u);
+      const rg = g.createRadialGradient(x, y, 0, x, y, r);
+      rg.addColorStop(0, 'rgba(250,252,255,1)'); rg.addColorStop(0.55, 'rgba(232,240,252,0.95)'); rg.addColorStop(1, 'rgba(210,225,245,0)');
+      g.fillStyle = rg; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso;
+  return t;
+}
+// Vỏ cây: vệt dọc sẫm/sáng + vết nứt ngang
+function makeBarkTexture() {
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 512;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#4a2f1d'; g.fillRect(0, 0, 128, 512);
+  for (let i = 0; i < 90; i++) {
+    g.fillStyle = Math.random() < 0.55 ? `rgba(22,12,6,${rand(0.3, 0.6)})` : `rgba(120,84,56,${rand(0.15, 0.35)})`;
+    g.fillRect(rand(0, 128), rand(-100, 512), rand(1, 5), rand(60, 400));
+  }
+  for (let i = 0; i < 40; i++) {
+    const x = rand(0, 128), y = rand(0, 512);
+    g.strokeStyle = `rgba(15,8,4,${rand(0.4, 0.7)})`; g.lineWidth = rand(1, 2.5);
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + rand(8, 30), y + rand(-4, 4)); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 3); t.anisotropy = maxAniso;
+  return t;
+}
+
+const realTree = new THREE.Group(); // không nằm trong treeGroup: cây thật tan theo morph, không mờ theo trang trí
+scene.add(realTree);
+const treeLights = [], TREE_LIGHT_POWER = 4;
+(function buildRealTree() {
+  const needleMat = o => addDissolve(new THREE.MeshStandardMaterial({ map: makeSprigTexture(o), alphaTest: 0.45,
+    side: THREE.DoubleSide, roughness: 0.85, metalness: 0, envMapIntensity: 0.35 }));
+  const cardGeo = new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0); // gốc chùm lá ở x = 0, ngọn ở x = 1
+  const cards = { green: [], snow: [] };
+  const pos = new THREE.Vector3(), d = new THREE.Vector3(), d2 = new THREE.Vector3(), S = new THREE.Vector3(),
+        Nn = new THREE.Vector3(), Wv = new THREE.Vector3(), Z = new THREE.Vector3(), X = new THREE.Vector3();
+  // Một chùm lá: nằm dọc hướng dir, xoay quanh trục của nó một góc roll (0 = nằm ngang)
+  function card(list, p, dir, len, roll, shade) {
+    S.crossVectors(UP, dir); if (S.lengthSq() < 1e-6) S.set(1, 0, 0); S.normalize();
+    Nn.crossVectors(dir, S).normalize();
+    Wv.copy(S).multiplyScalar(Math.cos(roll)).addScaledVector(Nn, Math.sin(roll));
+    Z.crossVectors(dir, Wv).normalize();
+    X.copy(dir).multiplyScalar(len);
+    list.push(new THREE.Matrix4().makeBasis(X, Wv.multiplyScalar(len * 0.55), Z).setPosition(p), shade);
+  }
+  const spacing = CONFIG.SPRIG_SPACING * (isMobile ? 1.5 : 1);
+  for (const b of branches) {
+    const ca = Math.cos(b.a), sa = Math.sin(b.a), lenK = Math.min(1, 0.6 + b.L * 0.3);
+    for (let t = 0.1; t <= 1 - 0.2 / b.L; t += spacing / b.L) {
+      const r = t * b.L;
+      pos.set(ca * r, b.y + b.L * (0.18 * t - 0.38 * t * t), sa * r);
+      d.set(ca, 0.18 - 0.76 * t, sa).normalize();
+      // Phía trong và phía dưới tối hơn (bóng râm), đầu cành sáng hơn
+      const shade = (0.35 + 0.65 * t) * (0.85 + 0.15 * b.y / H) * rand(0.85, 1.1);
+      d2.copy(d).addScaledVector(UP, rand(-0.12, 0.15)).normalize();
+      const snowy = t > 0.6 && Math.random() < CONFIG.SPRIG_SNOW_CHANCE;
+      card(snowy ? cards.snow : cards.green, pos, d2, 0.5 * lenK * rand(0.85, 1.15),
+        rand(-0.9, 0.9), snowy ? 0.7 : shade);
+      // Cành con tỏa sang hai bên
+      S.crossVectors(UP, d).normalize();
+      for (const side of [-1, 1]) {
+        if (Math.random() < 0.15) continue;
+        const phi = rand(0.55, 0.95) * side;
+        d2.copy(d).multiplyScalar(Math.cos(phi)).addScaledVector(S, Math.sin(phi)).normalize();
+        card(cards.green, pos, d2, 0.4 * lenK * rand(0.8, 1.15), rand(-0.9, 0.9), shade * rand(0.85, 1));
+        S.crossVectors(UP, d).normalize(); // card() đã ghi đè S
+      }
+    }
+  }
+  // Lấp lòng cây: chùm lá sẫm mọc quanh thân để không nhìn xuyên thấy thân trơ trụi
+  for (let y = 1.0; y < H - 0.6; y += isMobile ? 0.16 : 0.11) {
+    const reach = Math.max(0.3, Math.min(0.9, envR(y) * 0.55));
+    for (let k = 0; k < 4; k++) {
+      const a = rand(0, TAU);
+      pos.set(Math.cos(a) * 0.08, y, Math.sin(a) * 0.08); d.set(Math.cos(a), rand(-0.1, 0.35), Math.sin(a)).normalize();
+      card(cards.green, pos, d, reach * rand(0.8, 1.1), rand(-1.2, 1.2), rand(0.3, 0.5) * (0.85 + 0.15 * y / H));
+    }
+  }
+  // Ngọn cây: các chùm lá dựng đứng quanh thân
+  for (let i = 0; i < 30; i++) {
+    const y = H - 1.6 + (i / 30) * 1.35, a = rand(0, TAU), k = 0.9 * (1 - i / 36);
+    pos.set(0, y, 0); d.set(Math.cos(a) * k, 1, Math.sin(a) * k).normalize();
+    card(cards.green, pos, d, rand(0.36, 0.5) * (1 - i / 60), rand(-1.5, 1.5), rand(0.75, 1));
+  }
+  const col = new THREE.Color();
+  for (const [key, list] of Object.entries(cards)) {
+    const n = list.length / 2, mesh = new THREE.InstancedMesh(cardGeo, needleMat(key === 'snow'), n);
+    for (let i = 0; i < n; i++) {
+      mesh.setMatrixAt(i, list[i * 2]);
+      const s = list[i * 2 + 1]; mesh.setColorAt(i, col.setRGB(s, s * rand(0.97, 1.03), s));
+    }
+    mesh.frustumCulled = false; realTree.add(mesh);
+  }
+
+  // Thân cây và cành gỗ (lộ ra qua các khe lá)
+  const barkMat = addDissolve(new THREE.MeshStandardMaterial({ map: makeBarkTexture(), roughness: 0.95, envMapIntensity: 0.3 }));
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.32, H * 0.93, 14), barkMat);
+  trunk.position.y = H * 0.93 / 2; realTree.add(trunk);
+  const twig = new THREE.CylinderGeometry(0.5, 1, 1, 6).translate(0, 0.5, 0);
+  const wood = new THREE.InstancedMesh(twig, barkMat, branches.length * 2);
+  const q = new THREE.Quaternion(), sc = new THREE.Vector3(), m = new THREE.Matrix4(), a = new THREE.Vector3(), b2 = new THREE.Vector3();
+  const at = (b, t, out) => { const r = Math.max(0.12, t * b.L); return out.set(Math.cos(b.a) * r, b.y + b.L * (0.18 * t - 0.38 * t * t), Math.sin(b.a) * r); };
+  branches.forEach((b, i) => {
+    const rw = 0.018 + 0.012 * b.L;
+    [[0, 0.45], [0.45, 0.85]].forEach(([t0, t1], k) => {
+      at(b, t0, a); at(b, t1, b2); d.subVectors(b2, a);
+      const len = d.length(); q.setFromUnitVectors(UP, d.normalize());
+      const rk = rw * (k ? 0.6 : 1);
+      wood.setMatrixAt(i * 2 + k, m.compose(a, q, sc.set(rk, len, rk)));
+    });
+  });
+  wood.frustumCulled = false; realTree.add(wood);
+
+  // Đèn ấm trong lòng cây: thêm thẳng vào scene (ẩn/hiện bằng cường độ để không phải biên dịch lại shader)
+  const ys = (isMobile ? [4.4] : [3.0, 5.2, 7.4]).slice(0, CONFIG.TREE_LIGHTS);
+  ys.forEach(y => { const L = new THREE.PointLight(0xffb469, TREE_LIGHT_POWER, 7, 2); L.position.set(0, y, 0); scene.add(L); treeLights.push(L); });
+})();
 
 // Hình nón vô hình để bắt click vào cây (Raycaster)
 const hitCone = new THREE.Mesh(new THREE.ConeGeometry(R * 1.05, H + 1, 24), new THREE.MeshBasicMaterial({ visible: false }));
@@ -516,7 +833,7 @@ let textLayout = null;
 const textInfo = { width: CONFIG.TEXT_WORLD_WIDTH, height: 6 };
 function buildText(layout) {
   textLayout = layout;
-  const lines = layout === 'tall' ? CONFIG.TEXT_LINES_TALL : CONFIG.TEXT_LINES_WIDE;
+  const lines = (layout === 'tall' ? CONFIG.TEXT_LINES_TALL : CONFIG.TEXT_LINES_WIDE).map(l => l.replace('{name}', TEXT_NAME));
   const worldW = layout === 'tall' ? CONFIG.TEXT_WORLD_WIDTH_TALL : CONFIG.TEXT_WORLD_WIDTH;
   const CW = 1200, pad = 40;
   const cv = document.createElement('canvas');
@@ -575,49 +892,136 @@ const layoutFor = () => (innerWidth / innerHeight < 0.85 ? 'tall' : 'wide');
 buildText(layoutFor());
 
 /* ==========================================================================
- * 6. QUẢ CHÂU (InstancedMesh: 1 lần vẽ cho tất cả)
+ * 6. QUẢ CHÂU BÓNG LOÁNG (InstancedMesh) + HỘP QUÀ DƯỚI GỐC
  * ========================================================================== */
+const G = { // hình khối dùng chung (kích thước đơn vị, scale khi dùng)
+  sphere: new THREE.SphereGeometry(1, 24, 18),
+  cone: new THREE.ConeGeometry(1, 1, 18),
+  frustum: new THREE.CylinderGeometry(0.55, 1, 1, 18),
+  capsule: new THREE.CapsuleGeometry(1, 1, 4, 10),
+  box: new THREE.BoxGeometry(1, 1, 1),
+  ring: new THREE.TorusGeometry(1, 0.3, 10, 28),
+  arc: new THREE.TorusGeometry(1, 0.22, 6, 12, Math.PI),       // nửa vòng: miệng "ω"
+  stripe: new THREE.TorusGeometry(1, 0.045, 6, 24, 2.2),       // vằn mèo mướp
+};
+function part(geo, mat, sx, sy, sz, x, y, z) {
+  const m = new THREE.Mesh(geo, mat); m.scale.set(sx, sy, sz); m.position.set(x, y, z); return m;
+}
+// Vật liệu: lông mềm (sheen), bóng (clearcoat), thường
+function furMat(color, o = {}) {
+  return regMat(new THREE.MeshPhysicalMaterial({ color, roughness: 0.85, sheen: 1, sheenRoughness: 0.45,
+    sheenColor: new THREE.Color(color).lerp(new THREE.Color(1, 1, 1), 0.5),
+    emissive: o.emissive ?? color, emissiveIntensity: o.ei ?? 0.06, envMapIntensity: 0.55 }));
+}
+function glossMat(color, o = {}) {
+  return regMat(new THREE.MeshPhysicalMaterial({ color, roughness: o.rough ?? 0.15, metalness: o.metal ?? 0,
+    clearcoat: 1, clearcoatRoughness: 0.05, emissive: o.emissive ?? 0x000000, emissiveIntensity: o.ei ?? 1, envMapIntensity: o.env ?? 1 }));
+}
+function stdMat(color, o = {}) {
+  return regMat(new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.6, metalness: o.metal ?? 0,
+    emissive: o.emissive ?? 0x000000, emissiveIntensity: o.ei ?? 1, envMapIntensity: o.env ?? 0.6 }));
+}
+
 (function buildOrnaments() {
   const n = CONFIG.ORNAMENT_COUNT;
-  const mat = regMat(new THREE.MeshStandardMaterial({ roughness: 0.2, metalness: 0.35, emissive: 0x221111, emissiveIntensity: 1 }));
-  const im = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 12), mat, n);
+  const balls = new THREE.InstancedMesh(G.sphere, glossMat(0xffffff, { metal: 0.75, rough: 0.18, env: 1.4 }), n);
+  const caps = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.28, 0.28, 0.3, 12),
+    stdMat(0xd9b45a, { metal: 1, rough: 0.3, env: 1.2 }), n);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+  const cand = branches.filter(b => b.L > 0.45); // cành đủ dài, xếp theo độ cao
   for (let i = 0; i < n; i++) {
-    const y = 0.9 + (i / n) * (H - 2.4) + rand(-0.2, 0.2), a = i * 2.39996 + rand(-0.3, 0.3);
-    const r = envR(y) * 0.95;
-    p.set(Math.cos(a) * r, y, Math.sin(a) * r);
-    s.setScalar(rand(0.15, 0.22));
-    im.setMatrixAt(i, m.compose(p, q, s));
-    im.setColorAt(i, new THREE.Color(CONFIG.ORNAMENT_COLORS[i % CONFIG.ORNAMENT_COLORS.length]));
+    const b = cand[Math.min(cand.length - 1, Math.floor((i + Math.random()) / n * cand.length))];
+    const t = 1.0, r = t * b.L, sc = rand(0.13, 0.2);
+    p.set(Math.cos(b.a) * r, b.y + b.L * (0.18 * t - 0.38 * t * t) - 0.14 - sc, Math.sin(b.a) * r); // treo dưới đầu cành
+    balls.setMatrixAt(i, m.compose(p, q, s.setScalar(sc)));
+    balls.setColorAt(i, new THREE.Color(CONFIG.ORNAMENT_COLORS[i % CONFIG.ORNAMENT_COLORS.length]));
+    p.y += sc * 0.95;
+    caps.setMatrixAt(i, m.compose(p, q, s));
   }
-  treeGroup.add(im);
+  treeGroup.add(balls, caps);
+})();
+
+// Dây hạt cườm vàng quấn xoắn quanh cây, võng xuống giữa các điểm vắt lên cành
+(function buildGarland() {
+  const turns = CONFIG.GARLAND_TURNS, perTurn = 6, y0 = H - 1.8, y1 = 1.4, pts = [];
+  const p = new THREE.Vector3(), prev = new THREE.Vector3();
+  let acc = 0;
+  for (let i = 0; i <= 6000; i++) {
+    const s = i / 6000, k = s * turns * perTurn, sag = Math.sin(Math.PI * (k % 1)) * 0.3 * (0.4 + 0.6 * s);
+    const y = y0 - s * (y0 - y1) - sag, a = s * turns * TAU, r = envR(y) + 0.15;
+    p.set(Math.cos(a) * r, y, Math.sin(a) * r);
+    if (i) acc += p.distanceTo(prev);
+    if (!i || acc >= 0.07) { pts.push(p.clone()); acc = 0; }
+    prev.copy(p);
+  }
+  const beads = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6),
+    stdMat(CONFIG.GARLAND_COLOR, { metal: 1, rough: 0.4, env: 0.6 }), pts.length);
+  const m = new THREE.Matrix4();
+  pts.forEach((q, i) => beads.setMatrixAt(i, m.makeScale(0.032, 0.032, 0.032).setPosition(q)));
+  treeGroup.add(beads);
+})();
+
+(function buildGifts() {
+  // Váy nhung đỏ viền trắng dưới gốc cây
+  const skirt = part(new THREE.CylinderGeometry(1, 1, 1, 48), stdMat('#7e0d20', { rough: 0.95, env: 0.25 }), 3.1, 0.03, 3.1, 0, 0.015, 0);
+  const trim = part(new THREE.TorusGeometry(1, 0.025, 8, 64), stdMat('#b9b2a6', { rough: 0.95, env: 0.25 }), 3.1, 3.1, 3.1, 0, 0.03, 0);
+  trim.rotation.x = Math.PI / 2;
+  treeGroup.add(skirt, trim);
+  const list = CONFIG.GIFTS;
+  list.forEach((g, i) => {
+    const grp = new THREE.Group(), [w, h, d] = g.size.map(v => v * 0.9);
+    const boxM = glossMat(g.color, { rough: 0.45, env: 0.35 }), ribM = stdMat(g.ribbon, { metal: 0.7, rough: 0.3, env: 0.9 });
+    grp.add(part(G.box, boxM, w, h, d, 0, h / 2, 0));
+    grp.add(part(G.box, ribM, w * 1.02, h * 1.02, d * 0.16, 0, h / 2, 0));
+    grp.add(part(G.box, ribM, w * 0.16, h * 1.02, d * 1.02, 0, h / 2, 0));
+    for (const sx of [-1, 1]) { // nơ: 2 vòng + nút thắt
+      const loop = part(G.ring, ribM, 0.08, 0.08, 0.08, sx * 0.07, h + 0.06, 0);
+      loop.rotation.z = -sx * 0.5; grp.add(loop);
+    }
+    grp.add(part(G.sphere, ribM, 0.04, 0.035, 0.04, 0, h + 0.02, 0));
+    const a = i / list.length * TAU + rand(-0.2, 0.2), r = rand(3.0, 3.7);
+    grp.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+    grp.rotation.y = rand(0, TAU);
+    treeGroup.add(grp);
+  });
 })();
 
 /* ==========================================================================
- * 7. NGÔI SAO 5 CÁNH (sao lớn trên đỉnh + sao nhỏ do mèo hóa thành)
+ * 7. NGÔI SAO PHA LÊ 5 CÁNH (sao lớn trên đỉnh + sao nhỏ do mèo hóa thành)
  * ========================================================================== */
-function makeStarGeometry(outer, inner, depth) {
-  const sh = new THREE.Shape();
-  for (let i = 0; i <= 10; i++) {
+function makeStarGeometry(outer, inner, depth) { // sao nhiều mặt cắt như pha lê
+  const pts = [];
+  for (let i = 0; i < 10; i++) {
     const r = i % 2 ? inner : outer, a = i / 10 * TAU + Math.PI / 2;
-    const x = Math.cos(a) * r, y = Math.sin(a) * r;
-    i ? sh.lineTo(x, y) : sh.moveTo(x, y);
+    pts.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, 0));
   }
-  const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05, bevelSegments: 2 });
-  g.center(); return g;
+  const f = new THREE.Vector3(0, 0, depth), b = new THREE.Vector3(0, 0, -depth), pos = [];
+  for (let i = 0; i < 10; i++) {
+    const p = pts[i], q = pts[(i + 1) % 10];
+    pos.push(...p.toArray(), ...q.toArray(), ...f.toArray(), ...q.toArray(), ...p.toArray(), ...b.toArray());
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals(); // không dùng index → mỗi mặt một pháp tuyến → mặt cắt sắc nét
+  return g;
 }
-const starGeo = makeStarGeometry(0.6, 0.25, 0.12);
+const starGeo = makeStarGeometry(0.6, 0.26, 0.2);
 function makeStar(big) {
   const group = new THREE.Group();
-  const mat = regMat(new THREE.MeshStandardMaterial({ color: 0xffd86b, emissive: 0xffb627,
-    emissiveIntensity: big ? 2.8 : 1.8, metalness: 0.4, roughness: 0.35 }));
-  const mesh = new THREE.Mesh(starGeo, mat);
-  const glowMat = regMat(new THREE.SpriteMaterial({ map: glowTex, color: big ? 0xffd27a : 0xffe6a0,
-    opacity: big ? 0.95 : 0.75, blending: THREE.AdditiveBlending, depthWrite: false }));
-  const glow = new THREE.Sprite(glowMat); glow.scale.setScalar(big ? 4.5 : 1.8);
-  group.add(mesh, glow); group.visible = false;
+  const mesh = new THREE.Mesh(starGeo, glossMat(0xffd86b, { metal: 0.85, rough: 0.2, emissive: 0xffa21f, ei: big ? 0.55 : 0.6, env: 1.6 }));
+  const glow = new THREE.Sprite(regMat(new THREE.SpriteMaterial({ map: glowTex, color: big ? 0xffb340 : 0xffe6a0,
+    opacity: big ? 0.4 : 0.6, blending: THREE.AdditiveBlending, depthWrite: false })));
+  glow.scale.setScalar(big ? 3.6 : 1.8);
+  group.add(mesh, glow);
+  let rays = null;
+  if (big) {
+    rays = new THREE.Sprite(regMat(new THREE.SpriteMaterial({ map: raysTex, color: 0xffe2a0, opacity: 0.55,
+      blending: THREE.AdditiveBlending, depthWrite: false })));
+    rays.scale.setScalar(5.5); group.add(rays);
+  }
+  group.visible = false;
   treeGroup.add(group);
-  return { group, mesh, glow, baseGlow: glow.scale.x };
+  return { group, mesh, glow, rays, baseGlow: glow.scale.x };
 }
 const TOP = new THREE.Vector3(0, H + 0.55, 0);
 const bigStar = Object.assign(makeStar(true), { alive: false, appear: 0, pulse: 0 });
@@ -630,7 +1034,7 @@ function orbitPos(i, t, out) { // quỹ đạo sao nhỏ quanh đỉnh cây
 function activateBigStar() {
   if (!bigStar.alive) { bigStar.alive = true; bigStar.appear = 0; bigStar.group.visible = true; }
   bigStar.pulse = 1;
-  bigStar.group.getWorldPosition(tmpV); burst(tmpV, 120, PAL_GOLD, 3);
+  bigStar.group.getWorldPosition(tmpV); burst(tmpV, 120, PAL_GOLD, 3); ringBurst(tmpV, 4.5);
 }
 function launchStar(i, fromLocal) {
   const s = stars[i];
@@ -673,90 +1077,161 @@ function updateBigStar(dt, t) {
   bigStar.group.scale.setScalar(sc);
   bigStar.mesh.rotation.y += dt * 0.8;
   bigStar.glow.scale.setScalar(bigStar.baseGlow * (1 + 0.1 * Math.sin(t * 2) + 0.5 * bigStar.pulse));
+  bigStar.rays.material.rotation += dt * 0.15;
+  bigStar.rays.scale.setScalar(5.5 * (1 + 0.08 * Math.sin(t * 1.3) + 0.4 * bigStar.pulse));
   topLight.intensity = 18 * bigStar.appear * (1 + bigStar.pulse) * decorAlpha;
+}
+
+// Vòng sáng lan ra (khi mèo hóa sao / sao lớn xuất hiện)
+const rings = Array.from({ length: 4 }, () => {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: ringTex, color: 0xffd98a, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false }));
+  s.visible = false; scene.add(s); return { s, t: 0, on: false, size: 3 };
+});
+function ringBurst(p, size = 3) {
+  const r = rings.find(x => !x.on) || rings[0];
+  r.on = true; r.t = 0; r.size = size; r.s.position.copy(p); r.s.visible = true;
+}
+function updateRings(dt) {
+  for (const r of rings) {
+    if (!r.on) continue;
+    r.t += dt; const k = clamp01(r.t / 0.9);
+    r.s.scale.setScalar(0.3 + r.size * easeOutCubic(k));
+    r.s.material.opacity = 1 - k;
+    if (k >= 1) { r.on = false; r.s.visible = false; }
+  }
 }
 
 /* ==========================================================================
  * 8. MÈO: dựng bằng hình khối cơ bản + chu trình leo cây → hóa sao
  * ========================================================================== */
-const G = { sphere: new THREE.SphereGeometry(1, 20, 16), cone: new THREE.ConeGeometry(1, 1, 16),
-            cyl: new THREE.CylinderGeometry(1, 1, 1, 10), torus: new THREE.TorusGeometry(1, 0.045, 6, 24, 2.2) };
-function part(geo, mat, sx, sy, sz, x, y, z) {
-  const m = new THREE.Mesh(geo, mat); m.scale.set(sx, sy, sz); m.position.set(x, y, z); return m;
-}
-function std(color, o = {}) {
-  return regMat(new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.75, metalness: 0,
-    emissive: o.emissive ?? color, emissiveIntensity: o.ei ?? 0.08 }));
+// Phụ kiện Giáng sinh trên đầu mèo
+function addHat(head, type, M) {
+  if (type === 'santa' || type === 'elf') { // mũ Noel / mũ yêu tinh: vành lông + chóp gập + quả bông
+    const santa = type === 'santa';
+    const main = santa ? M.red : M.green, brim = santa ? M.fluff : M.red, pom = santa ? M.fluff : M.gold;
+    const hat = new THREE.Group(); hat.position.set(0, 0.155, -0.03); hat.rotation.set(-0.2, 0, 0.15); head.add(hat);
+    const ring = part(G.ring, brim, 0.105, 0.105, 0.105, 0, 0, 0); ring.rotation.x = Math.PI / 2; hat.add(ring);
+    hat.add(part(G.frustum, main, 0.1, 0.13, 0.1, 0, 0.065, 0));
+    const top = new THREE.Group(); top.position.y = 0.13; top.rotation.z = -0.7; hat.add(top);
+    const len = santa ? 0.13 : 0.2;
+    top.add(part(G.cone, main, 0.055, len, 0.055, 0, len / 2, 0));
+    top.add(part(G.sphere, pom, 0.035, 0.035, 0.035, 0, len, 0));
+  } else if (type === 'antlers') { // sừng tuần lộc
+    for (const sx of [-1, 1]) {
+      const a = new THREE.Group(); a.position.set(sx * 0.075, 0.16, 0); a.rotation.z = -sx * 0.25; a.scale.setScalar(1.7); head.add(a);
+      a.add(part(G.capsule, M.antler, 0.016, 0.03, 0.016, 0, 0.05, 0));
+      const p1 = new THREE.Group(); p1.position.y = 0.06; p1.rotation.z = -sx * 0.9; a.add(p1);
+      p1.add(part(G.capsule, M.antler, 0.012, 0.016, 0.012, 0, 0.03, 0));
+      const p2 = new THREE.Group(); p2.position.y = 0.085; p2.rotation.z = sx * 0.7; a.add(p2);
+      p2.add(part(G.capsule, M.antler, 0.011, 0.013, 0.011, 0, 0.025, 0));
+    }
+  } else if (type === 'bow') { // nơ cài tai
+    const b = new THREE.Group(); b.position.set(0.09, 0.15, 0.08); b.rotation.z = -0.35; b.scale.setScalar(1.5); head.add(b);
+    for (const sx of [-1, 1]) { const w = part(G.cone, M.bow, 0.04, 0.075, 0.025, sx * 0.04, 0, 0); w.rotation.z = sx * Math.PI / 2; b.add(w); }
+    b.add(part(G.sphere, M.bow, 0.02, 0.02, 0.02, 0, 0, 0.005));
+  }
 }
 function buildCat(spec, index) {
-  const fur = std(spec.fur, spec.glow ? { emissive: spec.glow, ei: 0.6 } : {}), belly = std(spec.belly);
-  const pink = std('#ff9fb4'), eyeM = std(spec.eye, { rough: 0.2, emissive: spec.eye, ei: 0.35 });
-  const pupil = std('#0a0a0a', { rough: 0.1, ei: 0 }), shine = regMat(new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  const tip = spec.tips ? std(spec.tips) : fur;
+  const fur = furMat(spec.fur, spec.glow ? { emissive: spec.glow, ei: 0.6 } : {}), belly = furMat(spec.belly);
+  const tip = spec.tips ? furMat(spec.tips) : fur;
+  const pink = stdMat('#ff9fb4', { rough: 0.5 });
+  const eyeM = glossMat(spec.eye, { emissive: spec.eye, ei: 0.25 }), pupilM = glossMat('#0b0b10');
+  const shine = regMat(new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  const blushM = regMat(new THREE.MeshBasicMaterial({ color: 0xff7fa8, opacity: 0.55, depthWrite: false }));
+  const mouthM = stdMat('#4a2a2a', { rough: 0.8 }), mouthIn = stdMat('#a33a55', { rough: 0.6 });
   const whiskerM = regMat(new THREE.LineBasicMaterial({ color: spec.whisker || '#ffffff' }));
+  const reindeer = spec.hat === 'antlers';
+  const noseM = reindeer ? glossMat('#ff2a2a', { emissive: '#ff1a1a', ei: 0.9 }) : pink; // tuần lộc mũi đỏ phát sáng
+  const M = { red: furMat('#d0142c'), green: furMat('#1f9d55'), fluff: furMat('#ffffff'),
+    gold: stdMat('#f5c542', { metal: 1, rough: 0.25, env: 1.3 }), antler: stdMat('#8b5a2b', { rough: 0.7 }), bow: glossMat('#ff3d6e') };
 
-  const root = new THREE.Group();            // đặt trên đường leo
-  const body = new THREE.Group(); root.add(body); // nhún nhảy
-  const torso = part(G.sphere, fur, 0.19, 0.17, 0.29, 0, 0.3, 0); body.add(torso);
-  torso.add(part(G.sphere, belly, 0.8, 0.7, 0.85, 0, -0.35, 0.15));
+  const root = new THREE.Group();                 // đặt trên đường leo
+  const body = new THREE.Group(); root.add(body); // nhún nhảy, lắc lư
+  // Thân + bụng
+  const torso = part(G.sphere, fur, 0.17, 0.16, 0.25, 0, 0.27, 0); body.add(torso);
+  torso.add(part(G.sphere, belly, 0.82, 0.72, 0.8, 0, -0.3, 0.2));
   if (spec.stripes) { // vằn mèo mướp
-    const sm = std(spec.stripes);
+    const sm = furMat(spec.stripes);
     for (const z of [-0.55, -0.25, 0.05]) {
-      const rho = Math.sqrt(1 - z * z) + 0.004, st = new THREE.Mesh(G.torus, sm);
-      st.scale.setScalar(rho); st.position.z = z; st.rotation.z = Math.PI / 2 - 1.1; torso.add(st);
+      const st = new THREE.Mesh(G.stripe, sm);
+      st.scale.setScalar(Math.sqrt(1 - z * z) + 0.004); st.position.z = z; st.rotation.z = Math.PI / 2 - 1.1; torso.add(st);
     }
   }
   if (spec.patches) { // đốm tam thể
     [[0.5, 0.6, -0.3, 0], [-0.6, 0.5, 0.35, 1], [-0.3, 0.7, -0.6, 0], [0.4, 0.3, 0.5, 1]].forEach(([x, y, z, ci]) => {
       const d = new THREE.Vector3(x, y, z).normalize().multiplyScalar(0.62);
-      torso.add(part(G.sphere, std(spec.patches[ci]), 0.48, 0.48, 0.48, d.x, d.y, d.z));
+      torso.add(part(G.sphere, furMat(spec.patches[ci]), 0.48, 0.48, 0.48, d.x, d.y, d.z));
     });
   }
-  // Đầu
-  const head = new THREE.Group(); head.position.set(0, 0.5, 0.25); body.add(head);
-  const headBall = part(G.sphere, fur, 0.19, 0.17, 0.17, 0, 0, 0); head.add(headBall);
-  if (spec.patches) headBall.add(part(G.sphere, std(spec.patches[1]), 0.5, 0.5, 0.5, 0.35, 0.5, 0.1));
+  // Vòng cổ + chuông vàng
+  const collarM = furMat(spec.collar || '#d61f3c');
+  const collar = part(G.ring, collarM, 0.115, 0.115, 0.115, 0, 0.4, 0.17); collar.rotation.x = Math.PI / 2 + 0.45; body.add(collar);
+  const bell = new THREE.Group(); bell.position.set(0, 0.35, 0.275); body.add(bell);
+  bell.add(part(G.sphere, M.gold, 0.032, 0.032, 0.032, 0, -0.03, 0));
+
+  // Đầu to kiểu chibi
+  const head = new THREE.Group(); head.position.set(0, 0.55, 0.24); body.add(head);
+  const headBall = part(G.sphere, fur, 0.22, 0.195, 0.19, 0, 0, 0); head.add(headBall);
+  if (spec.patches) headBall.add(part(G.sphere, furMat(spec.patches[1]), 0.5, 0.5, 0.5, 0.35, 0.5, 0.1));
+  const eyes = [], ears = [];
   for (const sx of [-1, 1]) {
-    head.add(part(G.sphere, belly, 0.065, 0.05, 0.05, sx * 0.04, -0.055, 0.135));       // má
-    head.add(part(G.sphere, eyeM, 0.036, 0.04, 0.025, sx * 0.07, 0.02, 0.15));          // mắt
-    head.add(part(G.sphere, pupil, 0.016, 0.032, 0.01, sx * 0.07, 0.02, 0.172));        // con ngươi
-    head.add(part(G.sphere, shine, 0.009, 0.009, 0.009, sx * 0.06, 0.04, 0.178));       // ánh mắt
-    const ear = new THREE.Group(); ear.position.set(sx * 0.1, 0.12, -0.01); ear.rotation.z = -sx * 0.35;
-    ear.add(part(G.cone, tip, 0.07, 0.14, 0.05, 0, 0.05, 0));                            // tai nón
-    ear.add(part(G.cone, pink, 0.042, 0.09, 0.02, 0, 0.035, 0.035));
-    head.add(ear);
+    head.add(part(G.sphere, fur, 0.085, 0.07, 0.08, sx * 0.15, -0.06, 0.02));        // má phúng phính
+    head.add(part(G.sphere, belly, 0.05, 0.04, 0.04, sx * 0.034, -0.065, 0.16));     // mõm
+    const blush = part(G.sphere, blushM, 0.04, 0.022, 0.01, sx * 0.13, -0.05, 0.15); // má hồng
+    blush.rotation.y = sx * 0.6; head.add(blush);
+    // Mắt to long lanh: tròng màu bóng + con ngươi + 2 đốm sáng
+    const eg = new THREE.Group(); eg.position.set(sx * 0.085, 0.015, 0.155); head.add(eg);
+    eg.add(part(G.sphere, eyeM, 0.05, 0.06, 0.03, 0, 0, 0));
+    eg.add(part(G.sphere, pupilM, 0.026, 0.044, 0.012, 0, -0.002, 0.022));
+    eg.add(part(G.sphere, shine, 0.016, 0.016, 0.01, -0.014, 0.026, 0.03));
+    eg.add(part(G.sphere, shine, 0.008, 0.008, 0.006, 0.016, -0.022, 0.03));
+    eyes.push(eg);
+    // Tai
+    const ear = new THREE.Group(); ear.position.set(sx * 0.12, 0.13, -0.02); ear.rotation.z = -sx * 0.32;
+    ear.add(part(G.cone, tip, 0.075, 0.16, 0.05, 0, 0.06, 0));
+    ear.add(part(G.cone, pink, 0.045, 0.1, 0.02, 0, 0.045, 0.034));
+    head.add(ear); ears.push(ear);
+    // Miệng "ω"
+    const arc = part(G.arc, mouthM, 0.018, 0.018, 0.018, sx * 0.017, -0.085, 0.196); arc.rotation.z = Math.PI; head.add(arc);
   }
-  head.add(part(G.sphere, pink, 0.022, 0.016, 0.016, 0, -0.012, 0.185));                 // mũi
+  const ns = reindeer ? 1.5 : 1;
+  head.add(part(G.sphere, noseM, 0.024 * ns, 0.016 * ns, 0.016 * ns, 0, -0.03, 0.195));             // mũi
+  const mouth = part(G.sphere, mouthIn, 0.022, 0.018, 0.008, 0, -0.1, 0.185);        // miệng há khi kêu
+  mouth.visible = false; head.add(mouth);
   const wp = [];
-  for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) wp.push(sx * 0.05, -0.04, 0.17, sx * 0.25, -0.06 + k * 0.03, 0.13);
+  for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) wp.push(sx * 0.06, -0.055, 0.18, sx * 0.27, -0.08 + k * 0.03, 0.14);
   const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wp, 3));
-  head.add(new THREE.LineSegments(wg, whiskerM));                                         // râu
+  head.add(new THREE.LineSegments(wg, whiskerM));                                      // râu
+  addHat(head, spec.hat, M);
+
   // Chân (4 khớp xoay)
   const legs = [];
   for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
-    const pivot = new THREE.Group(); pivot.position.set(sx * 0.1, 0.22, sz * 0.16);
-    pivot.add(part(G.cyl, fur, 0.045, 0.2, 0.045, 0, -0.1, 0));
-    pivot.add(part(G.sphere, spec.tips ? tip : belly, 0.05, 0.035, 0.06, 0, -0.2, 0.015));
+    const pivot = new THREE.Group(); pivot.position.set(sx * 0.09, 0.2, sz * 0.14);
+    pivot.add(part(G.capsule, fur, 0.042, 0.06, 0.042, 0, -0.1, 0));
+    pivot.add(part(G.sphere, spec.tips ? tip : belly, 0.05, 0.034, 0.062, 0, -0.19, 0.012));
     body.add(pivot); legs.push(pivot);
   }
-  // Đuôi cong: chuỗi khớp lồng nhau để vẫy
+  // Đuôi mềm: chuỗi khớp hình cầu chồng lên nhau, cong hình dấu hỏi
   const tail = []; let parent = new THREE.Group();
-  parent.position.set(0, 0.36, -0.26); parent.rotation.x = -0.8; body.add(parent);
-  for (let k = 0; k < 6; k++) {
+  parent.position.set(0, 0.32, -0.23); parent.rotation.x = -0.9; body.add(parent);
+  for (let k = 0; k < 9; k++) {
     const seg = new THREE.Group();
-    if (k > 0) { seg.position.y = 0.058; seg.rotation.x = 0.26; }
-    const r = 0.032 - k * 0.002, m = k >= 4 ? tip : fur;
-    seg.add(part(G.cyl, m, r, 0.062, r, 0, 0.031, 0));
-    seg.add(part(G.sphere, m, r, r, r, 0, 0, 0));
+    if (k > 0) { seg.position.y = 0.042; seg.rotation.x = 0.2; }
+    const r = 0.036 - k * 0.0015;
+    seg.add(part(G.sphere, k >= 7 ? tip : fur, r, r * 1.15, r, 0, 0.021, 0));
     parent.add(seg); tail.push(seg); parent = seg;
   }
-  parent.add(part(G.sphere, tip, 0.028, 0.032, 0.028, 0, 0.062, 0));
+  parent.add(part(G.sphere, tip, 0.024, 0.03, 0.024, 0, 0.045, 0));
 
   root.visible = false;
   treeGroup.add(root);
-  return { index, root, body, head, legs, tail, flashMats: [fur, belly],
-    baseEmissive: [fur.emissive.clone(), belly.emissive.clone()], baseEI: [fur.emissiveIntensity, belly.emissiveIntensity],
-    state: 'wait', t: 0, spawnAt: 0, startAngle: 0, walk: 0, meowT: 0, lastMeow: -1, sangTransform: false };
+  return { index, root, body, head, legs, tail, eyes, ears, bell, mouth, mouthBase: mouth.scale.clone(),
+    voice: { formant: 0.94 + (index % 3) * 0.06, breath: 0.06 + (index % 2) * 0.06 },
+    flashMats: [fur, belly], baseEmissive: [fur.emissive.clone(), belly.emissive.clone()], baseEI: [fur.emissiveIntensity, belly.emissiveIntensity],
+    state: 'wait', t: 0, spawnAt: 0, startAngle: 0, walk: 0, meowT: 0, lastMeow: -1, sangTransform: false,
+    blinkT: rand(1, 4), blink: 0, earT: rand(1, 3), earTw: 0, trail: 0 };
 }
 const WHITE = new THREE.Color(1, 1, 1);
 function setCatFlash(c, f) {
@@ -766,7 +1241,7 @@ function setCatFlash(c, f) {
 // Đường leo xoắn ốc + bảng độ dài cung (để mèo đi đều tốc độ)
 const CAT_PATH_TOP = H - 1.0;
 function pathPoint(s, a0, out) {
-  const y = Math.max(0, s) * CAT_PATH_TOP, r = envR(y) + 0.22, a = a0 + s * CONFIG.CAT_SPIRAL_TURNS * TAU;
+  const y = Math.max(0, s) * CAT_PATH_TOP, r = envR(y) + 0.45, a = a0 + s * CONFIG.CAT_SPIRAL_TURNS * TAU;
   return out.set(Math.cos(a) * r, y, Math.sin(a) * r);
 }
 const PATH_S = 400, pathLen = new Float32Array(PATH_S + 1);
@@ -793,14 +1268,27 @@ function animateCat(c, dt, t, walkAmt) {
   c.walk += dt * 12 * walkAmt;
   const sw = Math.sin(c.walk) * 0.7 * walkAmt;
   c.legs[0].rotation.x = sw; c.legs[3].rotation.x = sw; c.legs[1].rotation.x = -sw; c.legs[2].rotation.x = -sw;
-  let hop = 0, look = 0;
-  if (c.meowT > 0) { // phản ứng khi kêu: ngẩng đầu + nhảy nhẹ
+  let hop = 0, look = 0, open = 0;
+  if (c.meowT > 0) { // phản ứng khi kêu: ngẩng đầu, há miệng, nhảy nhẹ
     c.meowT += dt; const k = c.meowT / 0.4;
-    if (k >= 1) c.meowT = 0; else { hop = 0.1 * Math.sin(Math.PI * k); look = -0.4 * Math.sin(Math.PI * k); }
+    if (k >= 1) c.meowT = 0; else { open = Math.sin(Math.PI * k); hop = 0.1 * open; look = -0.4 * open; }
   }
   c.body.position.y = Math.abs(Math.sin(c.walk)) * 0.045 * walkAmt + hop;
-  c.head.rotation.x = look;
+  c.body.rotation.z = Math.sin(c.walk) * 0.06 * walkAmt;                  // lắc lư khi bước
+  c.head.rotation.x = look + Math.sin(c.walk * 2) * 0.04 * walkAmt;
+  c.head.rotation.z = Math.sin(t * 0.9 + c.index) * 0.08;                // nghiêng đầu
   c.tail.forEach((seg, k) => { seg.rotation.z = Math.sin(t * (5 + walkAmt * 3) - k * 0.6) * 0.2; });
+  c.bell.rotation.x = Math.sin(c.walk * 2) * 0.4 * walkAmt;               // chuông đung đưa
+  c.mouth.visible = open > 0.05;
+  c.mouth.scale.copy(c.mouthBase).multiplyScalar(Math.max(0.01, open));
+  // Chớp mắt ngẫu nhiên
+  c.blinkT -= dt; if (c.blinkT <= 0) { c.blinkT = rand(2, 5); c.blink = 0.16; }
+  let eyeY = 1; if (c.blink > 0) { c.blink -= dt; eyeY = Math.max(0.08, Math.abs(c.blink / 0.08 - 1)); }
+  c.eyes.forEach(e => { e.scale.y = eyeY; });
+  // Vẫy tai
+  c.earT -= dt; if (c.earT <= 0) { c.earT = rand(1.5, 4); c.earTw = 0.25; }
+  if (c.earTw > 0) c.earTw -= dt;
+  c.ears[1].rotation.x = c.earTw > 0 ? Math.sin(c.earTw * 40) * 0.25 : 0;
 }
 
 const cats = [];
@@ -817,7 +1305,7 @@ function startCycle() {
     Object.assign(c, { state: 'wait', t: 0, spawnAt: i * CONFIG.CAT_SPAWN_INTERVAL, sangTransform: false, lastMeow: -1, meowT: 0 });
     c.startAngle = i * 2.4 + rand(0, 0.5); c.root.visible = false; setCatFlash(c, 0);
   });
-  seq.playing = true; seq.idx = 0; seq.nextAt = simTime + 0.6;
+  seq.playing = true; seq.step = 0; seq.nextAt = simTime + 0.6;
 }
 function updateCycle(dt) {
   if (cycle.phase === 'idle') return;
@@ -854,6 +1342,8 @@ function updateCat(c, dt, t) {
     case 'climb': {
       const u = clamp01(c.t / CONFIG.CAT_CLIMB_DURATION);
       placeOnPath(c, arcToS(u)); animateCat(c, dt, t, 1);
+      c.trail -= dt;
+      if (c.trail <= 0) { c.trail = 0.12; c.root.getWorldPosition(tmpV); burst(tmpV, 2, PAL_GOLD, 0.25); } // vệt lấp lánh
       if (u >= 1) { c.state = 'blink'; c.t = 0; }
       return;
     }
@@ -872,7 +1362,7 @@ function updateCat(c, dt, t) {
       c.root.rotateY(dt * 18);
       if (k >= 1) {
         c.state = 'done'; c.root.visible = false; setCatFlash(c, 0);
-        c.root.getWorldPosition(tmpV); burst(tmpV, 160, PAL_GOLD, 2.8); Sound.chime();
+        c.root.getWorldPosition(tmpV); burst(tmpV, 160, PAL_GOLD, 2.8); ringBurst(tmpV); Sound.chime();
         launchStar(c.index, c.root.position);
       }
       return;
@@ -899,6 +1389,22 @@ const Sound = {
     const wet = c.createGain(); wet.gain.value = 0.28;
     this.bus = c.createGain();
     this.bus.connect(this.master); this.bus.connect(conv); conv.connect(wet); wet.connect(this.master);
+    this.music = c.createGain(); this.music.gain.value = CONFIG.MUSIC_VOLUME; this.music.connect(this.bus);
+    this.noise = c.createBuffer(1, c.sampleRate, c.sampleRate); // 1 giây nhiễu trắng, dùng lại nhiều lần
+    const nd = this.noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    // Nguồn giọng: chuỗi hài âm yếu dần như dây thanh quản (nghe mềm hơn sóng răng cưa "điện tử")
+    const re = new Float32Array(48), im = new Float32Array(48);
+    for (let k = 1; k < 48; k++) im[k] = 1 / Math.pow(k, 1.6);
+    this.voiceWave = c.createPeriodicWave(re, im);
+    // Độ rung giọng không đều: nhiễu trơn, nội suy mượt giữa các giá trị ngẫu nhiên mỗi 0.06 giây
+    const seg = Math.floor(c.sampleRate * 0.06), nSeg = 34, vals = Array.from({ length: nSeg }, () => Math.random() * 2 - 1);
+    vals.push(vals[0]); // khép vòng để lặp không bị giật
+    this.wobble = c.createBuffer(1, seg * nSeg, c.sampleRate);
+    const wd = this.wobble.getChannelData(0);
+    for (let i = 0; i < wd.length; i++) {
+      const s = Math.floor(i / seg), x = (i % seg) / seg;
+      wd[i] = vals[s] + (vals[s + 1] - vals[s]) * x * x * (3 - 2 * x);
+    }
     c.resume();
   },
   setMuted(m) {
@@ -906,39 +1412,51 @@ const Sound = {
     if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : CONFIG.MASTER_VOLUME, this.ctx.currentTime, 0.05);
   },
   ready() { return this.ctx && !this.muted; },
-  // Tiếng "meo": sóng răng cưa → lọc formant (m → e → o) + trượt cao độ lên rồi xuống
-  meow(freq, dur) {
+  // Tiếng "meo" như mèo thật: giọng (hài âm) + hơi thở đi qua 3 formant chạy theo khẩu hình
+  // "m → i → a → o" (miệng khép, mở to rồi khép lại); cao độ vút lên rồi trượt xuống, rung không đều.
+  // voice: { formant: hệ số dịch formant (mèo nhỏ cao hơn), breath: lượng hơi thở }
+  meow(freq, dur, at = 0, voice = {}) {
     if (!this.ready()) return;
-    const c = this.ctx, t = c.currentTime + 0.01, end = t + dur;
-    const o1 = c.createOscillator(), o2 = c.createOscillator();
-    o1.type = 'sawtooth'; o2.type = 'square';
-    [o1, o2].forEach((o, i) => {
-      const f = freq * (i ? 1.004 : 1);
-      o.frequency.setValueAtTime(f * 0.78, t);
-      o.frequency.exponentialRampToValueAtTime(f * 1.04, t + dur * 0.22);
-      o.frequency.exponentialRampToValueAtTime(f, t + dur * 0.55);
-      o.frequency.exponentialRampToValueAtTime(f * 0.8, end);
+    const c = this.ctx, t = Math.max(at, c.currentTime) + 0.01, end = t + dur, T = k => t + dur * k;
+    const fk = voice.formant ?? 1, pk = 0.45;
+    const osc = c.createOscillator(); osc.setPeriodicWave(this.voiceWave);
+    const fr = osc.frequency;
+    fr.setValueAtTime(freq * 0.8, t);
+    fr.exponentialRampToValueAtTime(freq * 1.05, T(0.28));
+    fr.exponentialRampToValueAtTime(freq, T(0.5));
+    fr.exponentialRampToValueAtTime(freq * 0.97, T(0.72));
+    fr.exponentialRampToValueAtTime(freq * 0.7, end);
+    const wob = c.createBufferSource(); wob.buffer = this.wobble; wob.loop = true;
+    const wg = c.createGain(); wg.gain.value = freq * 0.018;
+    wob.connect(wg); wg.connect(fr);
+    const breath = c.createBufferSource(); breath.buffer = this.noise; breath.loop = true;
+    const bg = c.createGain(); bg.gain.value = voice.breath ?? 0.1;
+    const src = c.createGain();
+    osc.connect(src); breath.connect(bg); bg.connect(src);
+    // Miệng: mở nhanh, giữ, khép dần; độ rung cũng làm âm lượng chập chờn nhẹ như giọng thật
+    const mouth = c.createGain(), g = mouth.gain;
+    g.setValueAtTime(0.0001, t); g.exponentialRampToValueAtTime(0.15 * pk, t + 0.04);
+    g.exponentialRampToValueAtTime(pk, T(0.3)); g.exponentialRampToValueAtTime(0.8 * pk, T(0.7));
+    g.exponentialRampToValueAtTime(0.0001, end);
+    const amp = c.createGain(), shimmer = c.createGain(); // âm lượng × (1 ± 12%) theo độ rung
+    shimmer.gain.value = 0.12; wob.connect(shimmer); shimmer.connect(amp.gain);
+    // Formant F1, F2, F3 tại các mốc 0%, 30%, 60%, 100% của tiếng kêu
+    [[[450, 1200, 1050, 600], 5, 1], [[2300, 2000, 1700, 1100], 7, 0.55], [[3500, 3300, 3100, 2900], 9, 0.22]].forEach(([fs, q, k]) => {
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = q;
+      bp.frequency.setValueAtTime(fs[0] * fk, t);
+      [0.3, 0.6, 1].forEach((p, i) => bp.frequency.linearRampToValueAtTime(fs[i + 1] * fk, T(p)));
+      const og = c.createGain(); og.gain.value = k * q / 3; // bù âm lượng của bộ lọc hẹp
+      src.connect(bp); bp.connect(og); og.connect(mouth);
     });
-    const lfo = c.createOscillator(), lg = c.createGain(); // rung giọng
-    lfo.frequency.value = 6.5; lg.gain.value = freq * 0.012;
-    lfo.connect(lg); lg.connect(o1.frequency); lg.connect(o2.frequency);
-    const src = c.createGain(), g2 = c.createGain(); g2.gain.value = 0.35;
-    o1.connect(src); o2.connect(g2); g2.connect(src);
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 2; // miệng mở ra rồi khép lại
-    lp.frequency.setValueAtTime(500, t); lp.frequency.exponentialRampToValueAtTime(4200, t + dur * 0.3); lp.frequency.exponentialRampToValueAtTime(900, end);
-    const f1 = c.createBiquadFilter(); f1.type = 'bandpass'; f1.Q.value = 5;
-    f1.frequency.setValueAtTime(600, t); f1.frequency.linearRampToValueAtTime(1300, t + dur * 0.35); f1.frequency.linearRampToValueAtTime(700, end);
-    const f2 = c.createBiquadFilter(); f2.type = 'bandpass'; f2.Q.value = 7;
-    f2.frequency.setValueAtTime(1800, t); f2.frequency.linearRampToValueAtTime(2600, t + dur * 0.35); f2.frequency.linearRampToValueAtTime(1000, end);
-    const gf2 = c.createGain(); gf2.gain.value = 0.7;
-    const dry = c.createGain(); dry.gain.value = 0.25;
-    src.connect(lp); lp.connect(f1); lp.connect(f2); lp.connect(dry); f2.connect(gf2);
-    const env = c.createGain();
-    env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(0.6, t + 0.05);
-    env.gain.setValueAtTime(0.6, t + dur * 0.6); env.gain.exponentialRampToValueAtTime(0.0001, end);
-    f1.connect(env); gf2.connect(env); dry.connect(env); env.connect(this.bus);
-    [o1, o2, lfo].forEach(o => { o.start(t); o.stop(end + 0.05); });
-    o1.onended = () => env.disconnect();
+    // Một chút âm gốc qua lọc thấp (khoang mũi) cho giọng đầy đặn
+    const nasal = c.createBiquadFilter(); nasal.type = 'lowpass'; nasal.Q.value = 0.7;
+    nasal.frequency.setValueAtTime(800, t); nasal.frequency.exponentialRampToValueAtTime(3500, T(0.35)); nasal.frequency.exponentialRampToValueAtTime(1000, end);
+    const ng = c.createGain(); ng.gain.value = 0.15;
+    src.connect(nasal); nasal.connect(ng); ng.connect(mouth);
+    mouth.connect(amp); amp.connect(this.bus);
+    osc.start(t); wob.start(t, Math.random() * 2); breath.start(t, Math.random() * 0.9);
+    [osc, wob, breath].forEach(s => s.stop(end + 0.05));
+    osc.onended = () => amp.disconnect();
   },
   // Tiếng chuông lấp lánh khi mèo hóa sao
   chime() {
@@ -959,13 +1477,56 @@ const Sound = {
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
     o.connect(g); g.connect(this.bus); o.start(t); o.stop(t + 0.2);
   },
+  // Nhạc đệm: bass gảy (sóng tam giác + bồi âm quãng 8 để loa điện thoại vẫn nghe rõ)
+  bass(freq, at, dur) {
+    if (!this.ready()) return;
+    const c = this.ctx, t = Math.max(at, c.currentTime), env = c.createGain();
+    env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(0.3, t + 0.015); env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    env.connect(this.music);
+    [[freq, 'triangle', 1], [freq * 2, 'sine', 0.35]].forEach(([f, type, k]) => {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = type; o.frequency.value = f; g.gain.value = k;
+      o.connect(g); g.connect(env); o.start(t); o.stop(t + dur + 0.05);
+    });
+  },
+  // Hộp nhạc: mỗi nốt là sóng sin + bồi âm cao kiểu "ting" kim loại, gảy rải nhẹ rồi tắt dần
+  musicBox(freqs, at) {
+    if (!this.ready()) return;
+    const c = this.ctx;
+    freqs.forEach((f, i) => {
+      const t = Math.max(at, c.currentTime) + i * 0.012, env = c.createGain();
+      env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(0.08, t + 0.005); env.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
+      env.connect(this.music);
+      [[f, 1], [f * 4.2, 0.15]].forEach(([fr, k]) => {
+        const o = c.createOscillator(), g = c.createGain();
+        o.type = 'sine'; o.frequency.value = fr; g.gain.value = k;
+        o.connect(g); g.connect(env); o.start(t); o.stop(t + 1.15);
+      });
+    });
+  },
+  // Chuông xe trượt tuyết: nhiễu trắng lọc cao + vài tiếng "leng keng" kim loại rất ngắn
+  sleigh(at, amp) {
+    if (!this.ready()) return;
+    const c = this.ctx, t = Math.max(at, c.currentTime), env = c.createGain();
+    env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(0.12 * amp, t + 0.004); env.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+    env.connect(this.music);
+    const src = c.createBufferSource(); src.buffer = this.noise;
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 6500;
+    const pk = c.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 9500; pk.Q.value = 3; pk.gain.value = 9;
+    src.connect(hp); hp.connect(pk); pk.connect(env);
+    src.start(t, Math.random() * 0.8); src.stop(t + 0.15);
+    for (let k = 0; k < 2; k++) {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'sine'; o.frequency.value = rand(4500, 7500);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.03 * amp, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+      o.connect(g); g.connect(this.music); o.start(t); o.stop(t + 0.1);
+    }
+  },
   // Tiếng "vút" khi cây tan thành chữ và ngược lại
   whoosh(up) {
     if (!this.ready()) return;
-    const c = this.ctx, t = c.currentTime + 0.01, len = Math.floor(c.sampleRate * 1.6);
-    const buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    const src = c.createBufferSource(); src.buffer = buf;
+    const c = this.ctx, t = c.currentTime + 0.01;
+    const src = c.createBufferSource(); src.buffer = this.noise; src.loop = true;
     const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2;
     bp.frequency.setValueAtTime(up ? 400 : 3000, t); bp.frequency.exponentialRampToValueAtTime(up ? 3000 : 400, t + 1.4);
     const g = c.createGain();
@@ -975,13 +1536,37 @@ const Sound = {
   },
 };
 
-// Bộ phát giai điệu: mỗi nốt Jingle Bells do một chú mèo "hát"
-const beatSec = 60 / CONFIG.TEMPO_BPM;
-const seq = { playing: false, idx: 0, nextAt: 0 };
+// Bộ phát nhạc chạy theo lưới nửa phách: mỗi nốt Jingle Bells do một chú mèo "hát", kèm nhạc đệm.
+// Âm thanh được lên lịch trước LOOKAHEAD giây theo đồng hồ của AudioContext nên nhịp đều,
+// không phụ thuộc khung hình bị giật.
+const beatSec = 60 / CONFIG.TEMPO_BPM, STEP = 0.5, LOOKAHEAD = 0.12;
+const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const accidental = a => (a === '#' ? 1 : a === 'b' ? -1 : 0);
+const midiFreq = m => 440 * Math.pow(2, (m - 69) / 12);
 function noteToFreq(n) {
   const m = /^([A-G])(#|b)?(\d)$/.exec(n);
-  const semi = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
-  return 440 * Math.pow(2, (12 * (+m[3] + 1) + semi - 69) / 12);
+  return midiFreq(12 * (+m[3] + 1) + SEMI[m[1]] + accidental(m[2]));
+}
+function parseChord(name) { // 'C', 'Am', 'G7', 'Dm7', 'Fmaj7', 'F#m'...; viết sai thì dùng C
+  const m = /^([A-G])(#|b)?(maj7|m7|m|7)?$/.exec(name);
+  if (!m) return parseChord('C');
+  const root = (SEMI[m[1]] + accidental(m[2]) + 12) % 12;
+  const iv = { '': [0, 4, 7], m: [0, 3, 7], 7: [0, 4, 7, 10], m7: [0, 3, 7, 10], maj7: [0, 4, 7, 11] }[m[3] || ''];
+  return { bass: midiFreq(40 + (root + 8) % 12), notes: iv.map(i => midiFreq(72 + (root + i) % 12)) };
+}
+const CHORDS = CONFIG.CHORDS.map(parseChord);
+const melodyAt = new Map(); // bước (nửa phách) → nốt giai điệu bắt đầu ở bước đó
+let songBeats = 0;
+for (const [n, b] of CONFIG.MELODY) { melodyAt.set(Math.round(songBeats / STEP), [n, b]); songBeats += b; }
+const LOOP_STEPS = Math.ceil((songBeats + CONFIG.REST_BEATS) / 4) * 8; // làm tròn lên đủ ô nhịp
+const seq = { playing: false, step: 0, nextAt: 0 };
+// Nhạc đệm kiểu "oom-pah": bass phách 1 và 3, hộp nhạc phách 2 và 4, chuông xe trượt tuyết mỗi nửa phách
+function playAccompaniment(step, at) {
+  const ch = CHORDS[Math.floor(step / 8) % CHORDS.length], s = step % 8;
+  if (s === 0) Sound.bass(ch.bass, at, beatSec * 1.8);
+  if (s === 4) Sound.bass(ch.bass * 1.4983, at, beatSec * 1.8); // nốt quãng 5
+  if (s === 2 || s === 6) Sound.musicBox(ch.notes, at);
+  if (CONFIG.SLEIGH_BELLS) Sound.sleigh(at, s % 2 ? 0.5 : 1);
 }
 function pickSinger() {
   // Ưu tiên mèo đang hóa sao (kêu nốt của mình khi biến hình), sau đó mèo đang leo lâu chưa kêu nhất
@@ -990,9 +1575,9 @@ function pickSinger() {
   for (const c of cats) if ((c.state === 'climb' || c.state === 'spawn') && (!best || c.lastMeow < best.lastMeow)) best = c;
   return best;
 }
-function singNote(name, beats) {
-  Sound.meow(noteToFreq(name), Math.min(Math.max(beats * beatSec * 0.9, 0.26), 0.62));
-  const c = pickSinger();
+function singNote(name, beats, at) {
+  const c = pickSinger(); // mỗi chú mèo có giọng riêng
+  Sound.meow(noteToFreq(name), Math.min(Math.max(beats * beatSec * 0.95, 0.3), 0.7), at, c ? c.voice : undefined);
   if (c) {
     c.lastMeow = simTime; c.meowT = 0.001;
     if (c.state === 'blink') c.sangTransform = true;
@@ -1002,12 +1587,14 @@ function singNote(name, beats) {
 function updateSequencer() {
   if (!seq.playing) return;
   let guard = 0;
-  while (simTime >= seq.nextAt && guard++ < 4) {
-    const [n, b] = CONFIG.MELODY[seq.idx];
-    singNote(n, b);
-    seq.nextAt += b * beatSec;
-    if (++seq.idx >= CONFIG.MELODY.length) {
-      seq.idx = 0; seq.nextAt += CONFIG.REST_BEATS * beatSec;
+  while (seq.nextAt <= simTime + LOOKAHEAD && guard++ < 8) {
+    const at = Sound.ctx ? Sound.ctx.currentTime + Math.max(0, seq.nextAt - simTime) : 0;
+    const note = melodyAt.get(seq.step);
+    if (note) singNote(note[0], note[1], at);
+    playAccompaniment(seq.step, at);
+    seq.nextAt += STEP * beatSec;
+    if (++seq.step >= LOOP_STEPS) {
+      seq.step = 0;
       if (cats.every(c => c.state === 'done')) { seq.playing = false; break; } // hết mèo thì dừng hát
     }
   }
@@ -1086,8 +1673,8 @@ function fitDistance(halfW, halfH) {
   return Math.max(halfH / tanV, halfW / (tanV * camera.aspect));
 }
 function treeView() {
-  const d = fitDistance(5.2, 6.2) * 1.05;
-  return { p: new THREE.Vector3(0, 6.2, d), t: new THREE.Vector3(0, 5.0, 0) };
+  const d = fitDistance(5.2, 6.6) * 1.05;
+  return { p: new THREE.Vector3(0, 6.6, d), t: new THREE.Vector3(0, 5.4, 0) };
 }
 function textView() {
   const d = fitDistance(textInfo.width / 2, textInfo.height / 2) * 1.18 + 0.3;
@@ -1153,6 +1740,8 @@ canvas.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); mu
 // Nút bắt đầu + bật/tắt âm thanh
 const startBtn = document.getElementById('startBtn'), soundBtn = document.getElementById('soundBtn');
 startBtn.disabled = false; startBtn.textContent = 'Chạm để bắt đầu 🎄';
+document.getElementById('forName').textContent = `🎁 Gửi tặng ${TEXT_NAME}`;
+document.title = `Merry Christmas ${TEXT_NAME} 🎄`;
 startBtn.addEventListener('click', () => {
   if (started) return;
   Sound.init();
@@ -1210,6 +1799,12 @@ function frame() {
   decorAlpha += (target - decorAlpha) * Math.min(1, dt * 3);
   if (Math.abs(target - decorAlpha) < 0.002) decorAlpha = target;
   applyDecorAlpha();
+  // Cây thật tan dần thành hạt khi bắt đầu morph (hạt lá hiện ra đúng lúc đó), hiện lại khi về dạng cây
+  treeMat.uniforms.uFoliageVis.value = clamp01(morphP / 0.06);
+  dissolve.value = clamp01(morphP / 0.3);
+  realTree.visible = dissolve.value < 1;
+  realTree.rotation.y = treeRot;
+  treeLights.forEach(L => { L.intensity = TREE_LIGHT_POWER * (1 - dissolve.value); });
 
   // Hoạt cảnh mèo chỉ chạy khi đang là cây (tạm dừng khi là chữ)
   const simDt = started && state === 'tree' ? dt : 0;
@@ -1222,6 +1817,7 @@ function frame() {
   updateStars(simDt, simTime);
   updateBigStar(dt, realTime);
   updateBursts(dt);
+  updateRings(dt);
   mists.forEach((m, i) => { m.rotation.z += dt * (0.01 + i * 0.006); });
 
   updateCamera(dt);
